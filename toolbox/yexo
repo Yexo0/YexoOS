@@ -73,11 +73,12 @@ show_log() {
 }
 
 main_menu() {
-    local choice
+    local choice="1"
     while true; do
         TB_MODULE="toolbox"
+        # --default-item : on revient sur l'outil qu'on vient d'utiliser
         choice="$(dialog --backtitle "${BACKTITLE}" --title " ${DISTRO_NAME} Toolbox " --stdout \
-            --ok-label "Ouvrir" --cancel-label "Quitter" \
+            --ok-label "Ouvrir" --cancel-label "Quitter" --default-item "${choice}" \
             --menu "Disques montés en lecture seule par défaut. Rien n'est écrit sans confirmation.\n\nChoisir un outil :" 0 0 11 \
             1 "Infos machine (modèle, série, BIOS, RAM, disques)" \
             2 "Santé des disques (SMART : OK / à surveiller / mort)" \
