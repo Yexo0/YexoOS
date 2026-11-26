@@ -16,8 +16,6 @@ BACKTITLE="${DISTRO_NAME} Toolbox — journal : ${LOG_FILE}"
 export DIALOGRC="${DIALOGRC:-/usr/share/distro/dialogrc}"
 [[ -r "${DIALOGRC}" ]] || unset DIALOGRC
 
-# Points de montage créés par la toolbox (démontés en sortie)
-declare -a TB_MOUNTS=()
 # Module courant (pour le journal)
 TB_MODULE="toolbox"
 
@@ -36,17 +34,22 @@ run_logged() {
 }
 
 # --- Interface (dialog) ---------------------------------------------------------
-# Toutes les fonctions renvoient le code de dialog (0 = OK/Oui, 1 = Non/Annuler, 255 = Échap)
+# Toutes les fonctions renvoient le code de dialog (0 = OK/Oui, 1 = Non/Annuler, 255 = Échap).
+# Les fenêtres sans valeur de retour dessinent sur /dev/tty : elles peuvent être
+# appelées depuis une fonction dont la sortie est capturée par $(…) sans polluer
+# le résultat (ex. choose_windows affiche une infobox puis renvoie la partition).
+# Les fenêtres qui renvoient une valeur utilisent --stdout (dialog dessine alors
+# lui-même sur le terminal).
 ui_msg() {   # ui_msg "Titre" "Texte"
-    dialog --backtitle "${BACKTITLE}" --title " $1 " --msgbox "$2" 0 0
+    dialog --backtitle "${BACKTITLE}" --title " $1 " --msgbox "$2" 0 0 >/dev/tty
 }
 
 ui_yesno() { # ui_yesno "Titre" "Question" [--defaultno]
-    dialog --backtitle "${BACKTITLE}" --title " $1 " ${3:+"$3"} --yesno "$2" 0 0
+    dialog --backtitle "${BACKTITLE}" --title " $1 " ${3:+"$3"} --yesno "$2" 0 0 >/dev/tty
 }
 
 ui_info() {  # message affiché sans attendre (traitement en cours)
-    dialog --backtitle "${BACKTITLE}" --title " $1 " --infobox "$2" 0 0
+    dialog --backtitle "${BACKTITLE}" --title " $1 " --infobox "$2" 0 0 >/dev/tty
 }
 
 ui_input() { # ui_input "Titre" "Texte" "valeur par défaut" -> stdout
@@ -56,12 +59,15 @@ ui_input() { # ui_input "Titre" "Texte" "valeur par défaut" -> stdout
 ui_menu() {  # ui_menu "Titre" "Texte" tag1 desc1 tag2 desc2… -> tag choisi sur stdout
     local title="$1" text="$2"
     shift 2
+    # Hauteur de liste = nombre d'entrées (14 max) : pas de défilement inutile
+    local rows=$(($# / 2))
+    ((rows > 14)) && rows=14
     dialog --backtitle "${BACKTITLE}" --title " ${title} " --stdout \
-        --cancel-label "Retour" --menu "${text}" 0 0 0 "$@"
+        --cancel-label "Retour" --menu "${text}" 0 0 "${rows}" "$@"
 }
 
 ui_text() {  # ui_text "Titre" fichier : affiche un fichier (défilement)
-    dialog --backtitle "${BACKTITLE}" --title " $1 " --exit-label "Retour" --textbox "$2" 0 0
+    dialog --backtitle "${BACKTITLE}" --title " $1 " --exit-label "Retour" --textbox "$2" 0 0 >/dev/tty
 }
 
 # Affiche la sortie d'une commande en direct, puis attend « OK »
@@ -70,7 +76,7 @@ ui_live() {  # ui_live "Titre" commande…
     shift
     log "commande : $*"
     "$@" 2>&1 | tee -a "${LOG_FILE}" \
-        | dialog --backtitle "${BACKTITLE}" --title " ${title} " --programbox 0 0
+        | dialog --backtitle "${BACKTITLE}" --title " ${title} " --programbox 0 0 >/dev/tty
     return "${PIPESTATUS[0]}"
 }
 
@@ -158,7 +164,7 @@ choose_partition() {
             *) shift ;;
         esac
     done
-    local live p fs disk items=()
+    local live p fs disk model items=()
     live="$(live_disk)"
     while read -r p; do
         [[ -n "$p" ]] || continue
@@ -167,7 +173,8 @@ choose_partition() {
         [[ -n "${fs_filter}" && " ${fs_filter} " != *" ${fs} "* ]] && continue
         [[ -n "${exclude}" && "${disk}" == "${exclude}" ]] && continue
         ((no_live)) && [[ -n "${live}" && "${disk}" == "${live}" ]] && continue
-        items+=("$p" "$(part_desc "$p")  [$(lsblk -dno MODEL "${disk}" 2>/dev/null | sed 's/[[:space:]]*$//')]")
+        model="$(lsblk -dno MODEL "${disk}" 2>/dev/null | sed 's/[[:space:]]*$//')"
+        items+=("$p" "$(part_desc "$p")${model:+  [${model}]}")
     done < <(list_partitions)
     if ((${#items[@]} == 0)); then
         ui_msg "${title}" "Aucune partition compatible n'a été trouvée.\n\nBranchez le disque puis réessayez."
@@ -218,7 +225,6 @@ mount_ro() {
         *) opts=(-o ro) ;;
     esac
     if run_logged mount "${opts[@]}" -- "${dev}" "${mp}"; then
-        TB_MOUNTS+=("${mp}")
         log "monté en lecture seule : ${dev} -> ${mp}"
         printf '%s' "${mp}"
     else
@@ -278,7 +284,6 @@ mount_rw() {
     [[ "${fs}" == "ntfs" ]] && opts=(-t ntfs-3g -o "rw,noatime,big_writes")
     [[ "${fs}" == "vfat" || "${fs}" == "exfat" ]] && opts=(-o "rw,noatime,uid=0,gid=0,umask=000")
     if run_logged mount "${opts[@]}" -- "${dev}" "${mp}"; then
-        TB_MOUNTS+=("${mp}")
         log "monté en ÉCRITURE : ${dev} -> ${mp}"
         printf '%s' "${mp}"
     else
@@ -290,23 +295,23 @@ mount_rw() {
 
 # Démonte un point de montage créé par la toolbox
 unmount_path() {
-    local mp="$1" i
+    local mp="$1"
     sync
     if mountpoint -q -- "${mp}"; then
         run_logged umount -- "${mp}" || run_logged umount -l -- "${mp}"
     fi
     rmdir -- "${mp}" 2>/dev/null
-    for i in "${!TB_MOUNTS[@]}"; do
-        [[ "${TB_MOUNTS[$i]}" == "${mp}" ]] && unset 'TB_MOUNTS[i]'
-    done
     return 0
 }
 
+# Démonte tout ce que la toolbox a monté sous MNT_BASE. Les montages se font
+# dans des sous-shells (mp="$(mount_ro …)"), on se base donc sur findmnt et non
+# sur une liste tenue en mémoire.
 unmount_all() {
     local mp
-    for mp in "${TB_MOUNTS[@]}"; do
-        unmount_path "${mp}"
-    done
+    while read -r mp; do
+        [[ -n "${mp}" ]] && unmount_path "${mp}"
+    done < <(findmnt -rno TARGET 2>/dev/null | grep -F "${MNT_BASE}/" | sort -r)
 }
 
 # --- Destination d'export (clé USB, disque externe…) -----------------------------

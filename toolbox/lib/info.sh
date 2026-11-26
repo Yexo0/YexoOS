@@ -122,7 +122,7 @@ serial_id() {
     s="$(dmi system-serial-number)"
     [[ "${s}" == "non renseigné" ]] && s=""
     s="$(tr -cd 'A-Za-z0-9_-' <<<"${s}")"
-    printf '%s' "${s:-$(hostname)}"
+    printf '%s' "${s:-$(uname -n)}"
 }
 
 module_info() {

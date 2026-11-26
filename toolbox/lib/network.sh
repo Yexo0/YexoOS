@@ -102,7 +102,7 @@ network_lldp() {
             printf 'XXX\n%d\nAttente des annonces LLDP/CDP du switch… (%d s)\nXXX\n' $((i * 100 / 65)) "$i"
             out="$(lldp_report)" && break
             sleep 5
-        done | dialog --backtitle "${BACKTITLE}" --title " Voisin LLDP / CDP " --gauge "" 8 70 0
+        done | dialog --backtitle "${BACKTITLE}" --title " Voisin LLDP / CDP " --gauge "" 8 70 0 >/dev/tty
         out="$(lldp_report)"
     fi
     if [[ -n "${out}" ]]; then

@@ -41,8 +41,11 @@ module_backup() {
         items+=("${name}" "" on)
     done < <(windows_profiles "${src_mp}")
     [[ -d "${src_mp}/Users/Public" ]] && items+=("Public" "(dossier partagé)" off)
-    mapfile -t profiles < <(dialog --backtitle "${BACKTITLE}" --title " Profils à sauvegarder " --stdout \
-        --separate-output --checklist "Espace pour cocher / décocher :" 0 0 0 "${items[@]}") || return 0
+    local choice
+    choice="$(dialog --backtitle "${BACKTITLE}" --title " Profils à sauvegarder " --stdout \
+        --separate-output --checklist "Espace pour cocher / décocher :" 0 0 $((${#items[@]} / 3)) "${items[@]}")" || return 0
+    mapfile -t profiles <<<"${choice}"
+    [[ -n "${choice}" ]] || profiles=()
     ((${#profiles[@]})) || { ui_msg "Sauvegarde" "Aucun profil sélectionné."; return 0; }
 
     mode="$(ui_menu "Contenu" "Que copier ?" \
@@ -94,7 +97,7 @@ module_backup() {
     rsync "${rsync_opts[@]}" "${srcs[@]}" "${target}/Users/" 2>"${errlog}" \
         | stdbuf -oL tr '\r' '\n' \
         | awk '$2 ~ /%$/ { pct = $2; sub("%", "", pct); printf "XXX\n%d\nCopié : %s   Vitesse : %s   Reste : %s\nXXX\n", pct, $1, $3, $4; fflush() }' \
-        | dialog --backtitle "${BACKTITLE}" --title " Sauvegarde en cours " --gauge "Préparation…" 9 76 0
+        | dialog --backtitle "${BACKTITLE}" --title " Sauvegarde en cours " --gauge "Préparation…" 9 76 0 >/dev/tty
     rc=${PIPESTATUS[0]}
     sync
 

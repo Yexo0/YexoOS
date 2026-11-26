@@ -65,7 +65,7 @@ clam_scan() {
     clamscan --recursive --infected --database="${CLAM_DB}" --max-filesize=200M --max-scansize=400M \
         -- "${path}" 2>&1 \
         | tee -a "${report}" \
-        | dialog --backtitle "${BACKTITLE}" --title " Scan antivirus en cours (fichiers infectés uniquement) " --programbox 0 0
+        | dialog --backtitle "${BACKTITLE}" --title " Scan antivirus en cours (fichiers infectés uniquement) " --programbox 0 0 >/dev/tty
     local infected
     infected="$(awk -F': ' '/^Infected files/ { print $2 }' "${report}")"
     cat "${report}" >>"${LOG_FILE}"
