@@ -55,7 +55,7 @@ jobs:
             -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
             archlinux:latest \
             bash -euo pipefail -c '
-              pacman -Syu --noconfirm --needed archiso
+              pacman -Syu --noconfirm --needed archiso grub
               ./build.sh -w /tmp/work -o out
             '
           sudo chown -R "$(id -u):$(id -g)" out build
