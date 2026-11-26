@@ -1,0 +1,7 @@
+// Clé live : les membres de wheel obtiennent les actions polkit sans mot de passe
+// (GParted, montage des disques…), pas besoin d'agent d'authentification.
+polkit.addRule(function (action, subject) {
+    if (subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

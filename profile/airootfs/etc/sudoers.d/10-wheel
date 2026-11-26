@@ -1,0 +1,2 @@
+# Clé live : les membres de wheel utilisent sudo sans mot de passe
+%wheel ALL=(ALL:ALL) NOPASSWD: ALL

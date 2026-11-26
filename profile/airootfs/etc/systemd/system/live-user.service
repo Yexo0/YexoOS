@@ -1,0 +1,13 @@
+# Crée l'utilisateur live à chaque démarrage, avant l'écran de connexion et la console.
+[Unit]
+Description=Création de l'utilisateur live
+After=systemd-sysusers.service systemd-tmpfiles-setup.service local-fs.target
+Before=display-manager.service getty@tty1.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/distro/live-user-setup
+
+[Install]
+WantedBy=multi-user.target

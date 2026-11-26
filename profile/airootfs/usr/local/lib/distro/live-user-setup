@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# /usr/local/lib/distro/live-user-setup — lancé par live-user.service au boot.
+# Crée l'utilisateur live (config du bureau copiée depuis /etc/skel), membre de
+# wheel (sudo sans mot de passe, cf. /etc/sudoers.d/10-wheel) et d'autologin
+# (exigé par LightDM pour la connexion automatique).
+set -euo pipefail
+# shellcheck source=/dev/null
+source /etc/distro.conf
+
+groupadd --system --force autologin
+
+if ! id -u "${LIVE_USER}" >/dev/null 2>&1; then
+    groups="wheel,autologin"
+    for g in wireshark audio video storage optical network uucp; do
+        getent group "$g" >/dev/null && groups+=",$g"
+    done
+    useradd --create-home --shell /bin/bash --comment "${DISTRO_NAME} live" \
+        --groups "${groups}" "${LIVE_USER}"
+    # Mot de passe vide : connexion locale possible après une déconnexion.
+    # SSH refuse les mots de passe vides (PermitEmptyPasswords no par défaut).
+    passwd --delete "${LIVE_USER}" >/dev/null
+fi

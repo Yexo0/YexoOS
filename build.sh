@@ -54,8 +54,10 @@ mapfile -t VARS < <(grep -hoE '^[A-Z][A-Z0-9_]*=' "${ROOT}/distro.conf" "${ROOT}
 for v in "${VARS[@]}"; do
     if [[ "$v" == COLOR_* || "$v" == ANSI_* ]]; then
         [[ "${!v}" =~ ^#[0-9a-fA-F]{6}$ ]] || die "couleur invalide : $v=${!v}"
-        printf -v "${v}_HEX" '%s' "${!v#\#}"
-        VARS+=("${v}_HEX")
+        hex="${!v#\#}"
+        printf -v "${v}_HEX" '%s' "${hex}"
+        printf -v "${v}_RGB" '%d;%d;%d' "0x${hex:0:2}" "0x${hex:2:2}" "0x${hex:4:2}"
+        VARS+=("${v}_HEX" "${v}_RGB")
     fi
 done
 TERM_PALETTE=""
