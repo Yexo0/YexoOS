@@ -1,0 +1,106 @@
+# .github/workflows/build.yml — lint + construction de l'ISO (+ release sur tag v*)
+name: Build ISO
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (shellcheck, XML, profil)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Outils
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck libxml2-utils
+          shellcheck --version | head -2
+
+      - name: Lint
+        run: ./scripts/lint.sh
+
+  build:
+    name: Build ISO (archiso)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Libérer de l'espace disque sur le runner
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+                      /usr/local/lib/node_modules /usr/local/share/powershell /opt/microsoft
+          sudo docker image prune --all --force >/dev/null
+          df -h /
+
+      - name: Construire l'ISO dans un conteneur Arch Linux
+        run: |
+          docker run --rm --privileged \
+            -v "${GITHUB_WORKSPACE}:/repo" -w /repo \
+            -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
+            archlinux:latest \
+            bash -euo pipefail -c '
+              pacman -Syu --noconfirm --needed archiso
+              ./build.sh -w /tmp/work -o out
+            '
+          sudo chown -R "$(id -u):$(id -g)" out build
+
+      - name: Vérifier la taille de l'ISO
+        run: |
+          iso="$(ls out/*.iso)"
+          size=$(stat -c %s "$iso")
+          echo "ISO : $iso — $((size / 1024 / 1024)) Mio"
+          echo "### ISO : \`$(basename "$iso")\` — $((size / 1024 / 1024)) Mio" >> "$GITHUB_STEP_SUMMARY"
+          if (( size > 2500 * 1000 * 1000 )); then
+            echo "::error::L'ISO dépasse 2,5 Go"; exit 1
+          elif (( size >= 2 * 1024 * 1024 * 1024 )); then
+            echo "::warning::L'ISO dépasse 2 Gio : une Release GitHub la refusera"
+          fi
+
+      - name: Publier l'ISO en artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso
+          path: |
+            out/*.iso
+            out/*.sha256
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    name: Release GitHub
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [lint, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: iso
+          path: out
+
+      - name: Créer la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" out/*.iso out/*.sha256 \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes
