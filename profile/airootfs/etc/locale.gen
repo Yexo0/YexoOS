@@ -1,3 +1,3 @@
-# /etc/locale.gen — locales générées au build par le hook 40-locale-gen
+# /etc/locale.gen — locales générées au build (hook locale-gen fourni par glibc)
 @LOCALE@ UTF-8
 en_US.UTF-8 UTF-8

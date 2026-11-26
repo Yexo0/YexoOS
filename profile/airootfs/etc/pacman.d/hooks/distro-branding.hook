@@ -1,0 +1,16 @@
+# Personnalise /usr/lib/os-release et /etc/issue, qui appartiennent au paquet
+# filesystem (impossible de les fournir directement dans airootfs sans conflit).
+# Nom de fichier < « zzzz99… » : ce hook s'exécute avant le nettoyage des hooks
+# de build, et il ne porte pas le marqueur que ce nettoyage supprime.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = filesystem
+
+[Action]
+Description = Personnalisation de os-release et issue...
+When = PostTransaction
+Depends = bash
+Depends = coreutils
+Exec = /usr/local/lib/distro/branding-hook

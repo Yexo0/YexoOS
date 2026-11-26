@@ -230,7 +230,10 @@ def make_grub():
     out.mkdir(parents=True, exist_ok=True)
     # Fond sans texte (GRUB le recadre selon la résolution), titre en image séparée
     background(1920, 1080).convert("RGB").save(out / "background.png", optimize=True)
-    wordmark(72).save(out / "wordmark.png", optimize=True)
+    wm = wordmark(72)
+    wm.save(out / "wordmark.png", optimize=True)
+    (out / "theme.txt").write_text(grub_theme(wm.size), encoding="utf-8")
+    Image.new("RGBA", (4, 8), MUTED[:3] + (160,)).save(out / "scroll_thumb_c.png")
     # Sélection du menu (9-slice GRUB) : fond surface + barre rouge à gauche
     Image.new("RGBA", (8, 8), SURFACE2).save(out / "select_c.png")
     for part in ("n", "s", "e", "ne", "se"):
@@ -254,6 +257,97 @@ def make_grub():
     for weight, size in (("Regular", 16), ("Bold", 16), ("Regular", 14), ("Regular", 20), ("Bold", 20)):
         subprocess.run([mkfont, "-s", str(size), "-o", str(out / f"jbmono-{weight.lower()}-{size}.pf2"),
                         str(FONTS / f"JetBrainsMono-{weight}.ttf")], check=True)
+
+
+def grub_theme(wordmark_size):
+    """theme.txt de GRUB : positions en % pour s'adapter à la résolution (1024x768 à 4K)."""
+    ww, wh = wordmark_size
+    c = COL
+    tag = "   ".join(" ".join(word) for word in TAGLINE.upper().split())
+    return f"""# theme.txt — thème GRUB de {NAME}
+# Généré par branding/generate.py (couleurs : branding/colors.env) — ne pas modifier à la main.
+title-text: ""
+desktop-image: "background.png"
+desktop-image-scale-method: "crop"
+desktop-color: "{c['COLOR_BG']}"
+terminal-font: "JetBrains Mono Regular 16"
+terminal-box: "menu_*.png"
+
++ image {{
+    top = 11%
+    left = 50%-{ww // 2}
+    width = {ww}
+    height = {wh}
+    file = "wordmark.png"
+}}
+
++ label {{
+    top = 11%+{wh + 24}
+    left = 0
+    width = 100%
+    height = 20
+    align = "center"
+    font = "JetBrains Mono Regular 14"
+    color = "{c['COLOR_MUTED']}"
+    text = "{tag}"
+}}
+
++ boot_menu {{
+    left = 50%-380
+    width = 760
+    top = 31%
+    height = 51%
+    menu_pixmap_style = "menu_*.png"
+    item_font = "JetBrains Mono Regular 20"
+    selected_item_font = "JetBrains Mono Bold 20"
+    item_color = "#b4b4b8"
+    selected_item_color = "{c['COLOR_FG']}"
+    selected_item_pixmap_style = "select_*.png"
+    item_height = 34
+    item_padding = 18
+    item_spacing = 4
+    icon_width = 0
+    icon_height = 0
+    item_icon_space = 0
+    scrollbar = true
+    scrollbar_width = 4
+    scrollbar_thumb = "scroll_thumb_*.png"
+}}
+
++ progress_bar {{
+    id = "__timeout__"
+    left = 50%-380
+    width = 760
+    top = 85%
+    height = 2
+    show_text = false
+    bar_style = "progress_bar_*.png"
+    highlight_style = "progress_highlight_*.png"
+}}
+
++ label {{
+    id = "__timeout__"
+    top = 85%+14
+    left = 0
+    width = 100%
+    height = 20
+    align = "center"
+    font = "JetBrains Mono Regular 14"
+    color = "{c['COLOR_MUTED']}"
+    text = "Démarrage automatique dans %d s"
+}}
+
++ label {{
+    top = 100%-36
+    left = 0
+    width = 100%
+    height = 20
+    align = "center"
+    font = "JetBrains Mono Regular 14"
+    color = "#5c5c62"
+    text = "↑ ↓  choisir      Entrée  démarrer      e  modifier      c  ligne de commande"
+}}
+"""
 
 
 # Police « ANSI Shadow » pour le logo ASCII de fastfetch

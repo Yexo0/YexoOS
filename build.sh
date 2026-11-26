@@ -115,6 +115,20 @@ fi
     done
 } >"${AIROOTFS}/etc/distro.conf"
 
+# Palette des consoles texte (setvtrgb, cf. console-palette.service) :
+# 16 couleurs ANSI de colors.env, la couleur 0 (fond) prenant COLOR_BG.
+{
+    for off in 0 2 4; do
+        row=()
+        for i in {0..15}; do
+            c="ANSI_${i}"; hex="${!c#\#}"
+            ((i == 0)) && hex="${COLOR_BG#\#}"
+            row+=("$((16#${hex:off:2}))")
+        done
+        (IFS=,; printf '%s\n' "${row[*]}")
+    done
+} >"${AIROOTFS}/etc/vtrgb"
+
 # --- 6. Injection des @VARIABLES@ ---------------------------------------------
 sed_escape() { local s="$1"; s="${s//\\/\\\\}"; s="${s//&/\\&}"; s="${s//|/\\|}"; printf '%s' "$s"; }
 SED_SCRIPT="${BUILD_DIR}/substitute.sed"
@@ -136,6 +150,11 @@ leftovers="$(grep -rnIE '@[A-Z][A-Z0-9_]*@' "${PROFILE}"; find "${PROFILE}" -typ
 if [[ -n "${leftovers}" ]]; then
     die "variables non définies dans distro.conf / colors.env :"$'\n'"${leftovers}"
 fi
+
+# syslinux affiche du CP437 : conversion des menus pour garder les accents
+for f in "${PROFILE}"/syslinux/*.cfg; do
+    iconv -f UTF-8 -t CP437//TRANSLIT -o "${f}.cp437" -- "${f}" && mv -- "${f}.cp437" "${f}"
+done
 
 # --- 7. Vérification des paquets ----------------------------------------------
 mapfile -t PKGS < <(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "${PROFILE}/packages.x86_64")

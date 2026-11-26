@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# /usr/local/lib/distro/branding-hook — lancé par le hook pacman distro-branding.hook
+# (installation ou mise à jour du paquet filesystem). Réécrit os-release et issue
+# à partir de /etc/distro.conf.
+set -euo pipefail
+# shellcheck source=/dev/null
+source /etc/distro.conf
+
+cat >/usr/lib/os-release <<OSR
+NAME="${DISTRO_NAME}"
+PRETTY_NAME="${DISTRO_NAME} (${DISTRO_TAGLINE})"
+ID=${DISTRO_ID}
+ID_LIKE=arch
+BUILD_ID=${BUILD_DATE}
+ANSI_COLOR="38;2;${COLOR_ACCENT_RGB}"
+HOME_URL="${DISTRO_URL}"
+LOGO=distro-logo
+OSR
+ln -sfn ../usr/lib/os-release /etc/os-release
+
+# /etc/issue : affiché par agetty avant la connexion (\l = terminal)
+esc=$'\e'
+printf '\n  %s[1;38;2;%sm%s%s[0m  %s   \\l\n\n' \
+    "${esc}" "${COLOR_ACCENT_RGB}" "${DISTRO_NAME}" "${esc}" "${DISTRO_TAGLINE}" >/etc/issue

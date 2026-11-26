@@ -24,4 +24,5 @@ file_permissions=(
   ["/etc/sudoers.d/10-wheel"]="0:0:440"
   ["/etc/polkit-1/rules.d"]="0:0:755"
   ["/usr/local/lib/distro/live-user-setup"]="0:0:755"
+  ["/usr/local/lib/distro/branding-hook"]="0:0:755"
 )
