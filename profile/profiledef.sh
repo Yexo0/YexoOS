@@ -26,4 +26,5 @@ file_permissions=(
   ["/usr/local/lib/distro/live-user-setup"]="0:0:755"
   ["/usr/local/lib/distro/branding-hook"]="0:0:755"
   ["/usr/local/lib/distro/session-setup"]="0:0:755"
+  ["/usr/local/bin/@TOOLBOX_CMD@"]="0:0:755"
 )

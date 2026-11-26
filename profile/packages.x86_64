@@ -238,3 +238,5 @@ fastfetch
 # --- Toolbox -----------------------------------------------------------------
 dialog
 libnewt
+jq
+lm_sensors
