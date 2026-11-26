@@ -5,7 +5,7 @@ Name=@DISTRO_NAME@ Toolbox
 GenericName=Boîte à outils de dépannage
 Comment=Infos machine, disques, réseau, sauvegarde, récupération, mots de passe Windows…
 Exec=xfce4-terminal --title="@DISTRO_NAME@ Toolbox" --geometry=110x34 --hide-menubar --command=@TOOLBOX_CMD@
-Icon=distro-logo
+Icon=distro-toolbox
 Terminal=false
 Categories=System;Utility;
 Keywords=toolbox;dépannage;yexo;disque;réseau;

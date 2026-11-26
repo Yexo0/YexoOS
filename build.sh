@@ -114,6 +114,7 @@ main() {
         done
         for s in 32 48 64 128 256; do
             install_asset "logo-${s}.png" "airootfs/usr/share/icons/hicolor/${s}x${s}/apps/distro-logo.png"
+            install_asset "toolbox-${s}.png" "airootfs/usr/share/icons/hicolor/${s}x${s}/apps/distro-toolbox.png"
         done
         install_asset logo-256.png airootfs/usr/share/pixmaps/distro-logo.png
         install_asset ascii-logo.txt airootfs/usr/share/distro/ascii-logo.txt

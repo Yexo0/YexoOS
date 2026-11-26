@@ -6,7 +6,8 @@
 # Sorties : out/ (PNG commités dans le dépôt, copiés dans l'ISO par build.sh)
 #   wallpaper-1920x1080.png, wallpaper-2560x1440.png  fonds d'écran
 #   splash-syslinux.png                               menu de boot BIOS (640x480)
-#   logo-{32..512}.png                                logo (icônes, LightDM, README)
+#   logo-{32..512}.png                                logo (menu, LightDM, README)
+#   toolbox-{32..256}.png                             icône de la Toolbox
 #   grub/                                             thème GRUB (fond, titre, sélection, polices)
 #   ascii-logo.txt                                    logo ASCII pour fastfetch
 #
@@ -225,6 +226,29 @@ def make_logo(size):
     return img.resize((size, size), Image.LANCZOS)
 
 
+def make_toolbox_icon(size):
+    """Icône de la Toolbox : le logo en négatif (tuile rouge, « Y » sombre, curseur clair),
+    pour la distinguer du logo du menu."""
+    ss = 4
+    S = size * ss
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    pad = round(S * 0.04)
+    d.rounded_rectangle((pad, pad, S - pad - 1, S - pad - 1), radius=round(S * 0.22), fill=ACCENT)
+    f = font("ExtraBold", round(S * 0.58))
+    letter = NAME[0].upper()
+    box = d.textbbox((0, 0), letter, font=f)
+    lw, lh = box[2] - box[0], box[3] - box[1]
+    cw, gap = round(S * 0.24), round(S * 0.035)
+    total = lw + gap + cw
+    x = (S - total) / 2 - box[0]
+    y = (S - lh) / 2 - box[1]
+    d.text((x, y), letter, font=f, fill=BG)
+    cx = (S - total) / 2 + lw + gap
+    d.rectangle((cx, y + box[3] - round(S * 0.065), cx + cw, y + box[3]), fill=FG)
+    return img.resize((size, size), Image.LANCZOS)
+
+
 def make_grub():
     out = OUT / "grub"
     out.mkdir(parents=True, exist_ok=True)
@@ -409,6 +433,8 @@ def main():
     make_splash().save(OUT / "splash-syslinux.png", optimize=True)
     for s in (32, 48, 64, 128, 256, 512):
         make_logo(s).save(OUT / f"logo-{s}.png", optimize=True)
+    for s in (32, 48, 64, 128, 256):
+        make_toolbox_icon(s).save(OUT / f"toolbox-{s}.png", optimize=True)
     make_grub()
     (OUT / "ascii-logo.txt").write_text(make_ascii_logo(), encoding="utf-8")
     print(f"Visuels générés dans {OUT}")

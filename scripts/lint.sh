@@ -31,6 +31,19 @@ if ((${#xmls[@]})); then
     if xmllint --noout "${xmls[@]}"; then ok "xmllint : ${#xmls[@]} fichiers XML valides"; else fail "xmllint"; fi
 fi
 
+# --- Thème dialog : chaque clé doit exister (sinon dialog refuse de démarrer) ---
+rc_file=profile/airootfs/usr/share/distro/dialogrc
+if command -v dialog >/dev/null; then
+    ref="$(mktemp)"
+    dialog --create-rc "${ref}"
+    bad="$(grep -vE '^[[:space:]]*(#|$)' "${rc_file}" | cut -d= -f1 | tr -d ' ' \
+        | grep -vxFf <(grep -vE '^[[:space:]]*(#|$)' "${ref}" | cut -d= -f1 | tr -d ' ') || true)"
+    rm -f -- "${ref}"
+    if [[ -z "${bad}" ]]; then ok "dialogrc : toutes les clés sont valides"; else fail "dialogrc : clés inconnues : ${bad}"; fi
+else
+    fail "dialog n'est pas installé (vérification du dialogrc impossible)"
+fi
+
 # --- Profil : toutes les @VARIABLES@ doivent être définies ----------------------
 if ./build.sh --prepare-only >/dev/null; then ok "build.sh --prepare-only"; else fail "build.sh --prepare-only"; fi
 

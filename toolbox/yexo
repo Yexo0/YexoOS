@@ -49,7 +49,21 @@ source "${LIB}/tools.sh"
 
 touch "${LOG_FILE}" && chmod 644 "${LOG_FILE}"
 mkdir -p -- "${MNT_BASE}"
-trap 'unmount_all; clear' EXIT
+TB_ERR="$(mktemp /tmp/toolbox-dialog.XXXXXX)"
+TB_FATAL=""
+
+# Sortie : démontage, puis affichage d'une éventuelle erreur de dialog
+# (sinon l'écran effacé ne laisserait aucune trace)
+on_exit() {
+    unmount_all
+    clear
+    if [[ -n "${TB_FATAL}" ]]; then
+        printf 'La toolbox s'"'"'est arrêtée sur une erreur de dialog :\n\n%s\n\nJournal : %s\n' "${TB_FATAL}" "${LOG_FILE}"
+        read -r -p "Entrée pour fermer… " _
+    fi
+    rm -f -- "${TB_ERR}"
+}
+trap on_exit EXIT
 trap 'exit 130' INT TERM
 log "démarrage (${DISTRO_NAME}, utilisateur ${SUDO_USER:-root}, terminal ${TERM:-?})"
 
@@ -75,7 +89,15 @@ main_menu() {
             8 "Scan antivirus (ClamAV)" \
             9 "Test RAM / stress (memtester, Memtest86+)" \
             10 "Bureau à distance (Remmina)" \
-            J "Journal de la toolbox")" || break
+            J "Journal de la toolbox" 2>"${TB_ERR}")"
+        local rc=$?
+        if ((rc != 0)); then
+            if [[ -s "${TB_ERR}" ]]; then
+                TB_FATAL="$(cat -- "${TB_ERR}")"
+                log "erreur dialog (code ${rc}) : ${TB_FATAL}"
+            fi
+            break
+        fi
         log "menu : ${choice}"
         case "${choice}" in
             1) module_info ;;

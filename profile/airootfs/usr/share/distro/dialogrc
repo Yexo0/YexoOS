@@ -3,7 +3,6 @@
 # branding/colors.env (RED = rouge de la distro, BLACK = fond, WHITE = texte).
 aspect = 0
 separate_widget = ""
-tab_correct = OFF
 visit_items = OFF
 use_shadow = OFF
 use_colors = ON
