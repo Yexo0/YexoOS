@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Session de dépannage : pas de mise en veille ni d'écran noir automatique -->
+<channel name="xfce4-power-manager" version="1.0">
+  <property name="xfce4-power-manager" type="empty">
+    <property name="dpms-enabled" type="bool" value="false"/>
+    <property name="blank-on-ac" type="int" value="0"/>
+    <property name="blank-on-battery" type="int" value="0"/>
+    <property name="inactivity-on-ac" type="uint" value="14"/>
+    <property name="inactivity-on-battery" type="uint" value="14"/>
+    <property name="lock-screen-suspend-hibernate" type="bool" value="false"/>
+    <property name="show-tray-icon" type="bool" value="false"/>
+    <property name="show-panel-label" type="int" value="0"/>
+  </property>
+</channel>

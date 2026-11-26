@@ -25,4 +25,5 @@ file_permissions=(
   ["/etc/polkit-1/rules.d"]="0:0:755"
   ["/usr/local/lib/distro/live-user-setup"]="0:0:755"
   ["/usr/local/lib/distro/branding-hook"]="0:0:755"
+  ["/usr/local/lib/distro/session-setup"]="0:0:755"
 )

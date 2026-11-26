@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# /usr/local/lib/distro/session-setup — lancé au login XFCE (/etc/xdg/autostart).
+# 1. pose le fond d'écran sur chaque écran détecté (le nom de la sortie vidéo
+#    change d'une machine à l'autre : Virtual-1, eDP-1, HDMI-A-1…) ;
+# 2. place les raccourcis sur le bureau et les marque « de confiance »
+#    (sinon XFCE ≥ 4.18 demande une confirmation au premier clic).
+set -uo pipefail
+
+backgrounds=/usr/share/backgrounds/distro
+
+# --- Fond d'écran ---------------------------------------------------------------
+set_wallpapers() {
+    local name width image
+    while read -r name width; do
+        image="${backgrounds}/wallpaper-1920x1080.png"
+        ((width > 1920)) && [[ -f "${backgrounds}/wallpaper-2560x1440.png" ]] \
+            && image="${backgrounds}/wallpaper-2560x1440.png"
+        local base="/backdrop/screen0/monitor${name}/workspace0"
+        xfconf-query -c xfce4-desktop -p "${base}/last-image" -n -t string -s "${image}"
+        xfconf-query -c xfce4-desktop -p "${base}/image-style" -n -t int -s 5   # zoom
+        xfconf-query -c xfce4-desktop -p "${base}/color-style" -n -t int -s 0
+    done < <(xrandr --listactivemonitors 2>/dev/null \
+        | awk 'NR > 1 { split($3, g, "/"); print $NF, g[1] }')
+}
+set_wallpapers
+# Écran branché ou résolution changée pendant la session : on recommence
+xrandr --listactivemonitors >/dev/null 2>&1 && (
+    last="$(xrandr --listactivemonitors 2>/dev/null)"
+    while sleep 5; do
+        now="$(xrandr --listactivemonitors 2>/dev/null)" || break
+        [[ "${now}" != "${last}" ]] && { set_wallpapers; last="${now}"; }
+    done
+) &
+
+# --- Raccourcis du bureau -----------------------------------------------------
+desktop="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s/Desktop' "${HOME}")"
+mkdir -p -- "${desktop}"
+for app in distro-toolbox xfce4-terminal thunar firefox; do
+    src="/usr/share/applications/${app}.desktop"
+    dst="${desktop}/${app}.desktop"
+    [[ -f "${src}" && ! -e "${dst}" ]] || continue
+    install -m 755 -- "${src}" "${dst}"
+    gio set -t string "${dst}" metadata::xfce-exe-checksum "$(sha256sum -- "${dst}" | cut -d' ' -f1)" 2>/dev/null
+done

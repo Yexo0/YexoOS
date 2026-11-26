@@ -7,7 +7,8 @@
 # 4. vérifie qu'il ne reste aucune variable et que tous les paquets existent
 # 5. lance mkarchiso (nécessite root, sur Arch Linux ou dans un conteneur Arch)
 #
-# Usage : sudo ./build.sh [-w WORK_DIR] [-o OUT_DIR] [--prepare-only]
+# Usage : sudo ./build.sh [-w WORK_DIR] [-o OUT_DIR] [--prepare-only] [--fast]
+#   --fast : compression zstd rapide (tests locaux ; ISO plus grosse qu'en xz)
 set -euo pipefail
 shopt -s nullglob
 
@@ -17,12 +18,13 @@ PROFILE="${BUILD_DIR}/profile"
 WORK_DIR="/tmp/archiso-work"
 OUT_DIR="${ROOT}/out"
 PREPARE_ONLY=0
+FAST=0
 
 die() { printf '\e[31m[build] ERREUR : %s\e[0m\n' "$*" >&2; exit 1; }
 msg() { printf '\e[1m[build]\e[0m %s\n' "$*"; }
 
 usage() {
-    sed -n '2,11s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    sed -n '2,12s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
     exit "${1:-0}"
 }
 
@@ -31,6 +33,7 @@ while (($#)); do
         -w) WORK_DIR="${2:?}"; shift 2 ;;
         -o) OUT_DIR="${2:?}"; shift 2 ;;
         --prepare-only) PREPARE_ONLY=1; shift ;;
+        --fast) FAST=1; shift ;;
         -h|--help) usage 0 ;;
         *) usage 1 ;;
     esac
@@ -48,6 +51,9 @@ source "${ROOT}/branding/colors.env"
 [[ "${LIVE_USER}" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "LIVE_USER invalide : ${LIVE_USER}"
 [[ "${TOOLBOX_CMD}" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "TOOLBOX_CMD invalide : ${TOOLBOX_CMD}"
 
+# bc_div 0xNN : NN/255 avec 3 décimales, en arithmétique entière (sans bc)
+bc_div() { local n=$(($1)); printf '%d.%03d' $((n * 1000 / 255 / 1000)) $((n * 1000 / 255 % 1000)); }
+
 # Liste des variables à injecter : toutes celles des deux fichiers de config,
 # plus des dérivées (couleurs sans « # », palette du terminal, date du build).
 mapfile -t VARS < <(grep -hoE '^[A-Z][A-Z0-9_]*=' "${ROOT}/distro.conf" "${ROOT}/branding/colors.env" | tr -d '=')
@@ -57,7 +63,11 @@ for v in "${VARS[@]}"; do
         hex="${!v#\#}"
         printf -v "${v}_HEX" '%s' "${hex}"
         printf -v "${v}_RGB" '%d;%d;%d' "0x${hex:0:2}" "0x${hex:2:2}" "0x${hex:4:2}"
-        VARS+=("${v}_HEX" "${v}_RGB")
+        # Composantes 0..1 (xfconf, ex. fond du panel)
+        printf -v "${v}_RF" '%s' "$(bc_div "0x${hex:0:2}")"
+        printf -v "${v}_GF" '%s' "$(bc_div "0x${hex:2:2}")"
+        printf -v "${v}_BF" '%s' "$(bc_div "0x${hex:4:2}")"
+        VARS+=("${v}_HEX" "${v}_RGB" "${v}_RF" "${v}_GF" "${v}_BF")
     fi
 done
 TERM_PALETTE=""
@@ -169,6 +179,11 @@ fi
 ((PREPARE_ONLY)) && { msg "Profil prêt (--prepare-only)"; exit 0; }
 
 # --- 8. Construction de l'ISO -------------------------------------------------
+if ((FAST)); then
+    msg "Mode --fast : squashfs en zstd niveau 3"
+    sed -i "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '3' '-b' '1M')/" \
+        "${PROFILE}/profiledef.sh"
+fi
 ((EUID == 0)) || die "mkarchiso doit être lancé en root (sudo ./build.sh)"
 command -v mkarchiso >/dev/null || die "mkarchiso introuvable (pacman -S archiso)"
 rm -rf -- "${WORK_DIR}"

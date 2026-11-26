@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=@DISTRO_NAME@ — réglages de session
+Comment=Fond d'écran sur chaque écran et raccourcis du bureau
+Exec=/usr/local/lib/distro/session-setup
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-XFCE-Autostart-Override=true
