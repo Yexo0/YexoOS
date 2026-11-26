@@ -302,6 +302,9 @@ Décisions prises en cours de route, notées ici :
   que NetworkManager alimente.
 - **LLDP** : `lldpd` actif au boot en **écoute seule** (la clé ne s'annonce
   pas sur le réseau), avec CDP, EDP, FDP et SONMP.
+- **Heure** : systemd-timesyncd synchronise l'heure dès qu'il y a du
+  réseau. L'attente de synchronisation de releng (`systemd-time-wait-sync`)
+  est retirée : hors ligne, elle bloquait la fin du démarrage indéfiniment.
 - **SSH** : `sshd` n'est **pas** lancé au boot. Le démarrer à la main si
   besoin, après avoir défini un mot de passe.
 - **Utilisateur live** : créé à chaque boot par `live-user.service` (oneshot,
