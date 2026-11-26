@@ -80,8 +80,8 @@ module_backup() {
     fi
 
     local serial target
-    serial="$(dmidecode -s system-serial-number 2>/dev/null | head -n1 | tr -cd 'A-Za-z0-9_-')"
-    target="${dest_mp}/${DISTRO_ID}-sauvegardes/${serial:-machine}_$(date +%Y%m%d-%H%M)"
+    serial="$(serial_id)"
+    target="${dest_mp}/${DISTRO_ID}-sauvegardes/${serial}_$(date +%Y%m%d-%H%M)"
     mkdir -p -- "${target}/Users"
 
     # Options rsync : sans permissions/propriétaires (NTFS, FAT, exFAT), sans liens
@@ -101,8 +101,7 @@ module_backup() {
     local dur=$(( $(date +%s) - start ))
     {
         printf 'Sauvegarde %s — %s\n\n' "${DISTRO_NAME}" "$(date '+%d/%m/%Y %H:%M')"
-        printf 'Machine     : %s %s (série %s)\n' "$(dmidecode -s system-manufacturer 2>/dev/null | head -n1)" \
-            "$(dmidecode -s system-product-name 2>/dev/null | head -n1)" "${serial:-?}"
+        printf 'Machine     : %s %s (série %s)\n' "$(dmi system-manufacturer)" "$(dmi system-product-name)" "$(dmi system-serial-number)"
         printf 'Source      : %s (%s)\n' "${src_dev}" "$(disk_desc "${src_disk}")"
         printf 'Profils     : %s\n' "${profiles[*]}"
         printf 'Contenu     : %s\n' "$([[ "${mode}" == docs ]] && echo "données sans AppData" || echo "profils complets")"

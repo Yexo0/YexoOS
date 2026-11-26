@@ -2,7 +2,15 @@
 # shellcheck disable=SC2034 # TB_MODULE est lu par log() (common.sh)
 # toolbox/lib/info.sh — 1. Infos machine : résumé lisible, exportable en .txt
 
-dmi() { dmidecode -s "$1" 2>/dev/null | grep -v '^#' | head -n1 | sed 's/[[:space:]]*$//'; }
+# Valeur DMI/SMBIOS ; les textes de remplissage des fabricants deviennent « non renseigné »
+dmi() {
+    local v
+    v="$(dmidecode -s "$1" 2>/dev/null | grep -v '^#' | head -n1 | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    case "${v,,}" in
+        ""|"not specified"|"not settable"|"not applicable"|"to be filled by o.e.m."|"default string"|"none"|"0") echo "non renseigné" ;;
+        *) printf '%s\n' "${v}" ;;
+    esac
+}
 
 # Clé de produit Windows OEM inscrite dans le firmware (table ACPI MSDM)
 oem_key() {
@@ -44,7 +52,7 @@ machine_report() {
     local boot_mode="BIOS (Legacy)"
     [[ -d /sys/firmware/efi ]] && boot_mode="UEFI (Secure Boot : $(secure_boot_state))"
     local ram_total
-    ram_total="$(free -h --si | awk '/^Mem:/ { print $2 }')"
+    ram_total="$(LC_ALL=C free -h --si | awk '/^Mem:/ { print $2 }')"
 
     printf '%s — rapport machine — %s\n' "${DISTRO_NAME}" "$(date '+%d/%m/%Y %H:%M')"
     printf '%s\n\n' "================================================================"
@@ -63,7 +71,7 @@ machine_report() {
     printf '  Démarrage     : %s\n' "${boot_mode}"
 
     printf '\nPROCESSEUR\n'
-    lscpu 2>/dev/null | awk -F: '
+    LC_ALL=C lscpu 2>/dev/null | awk -F: '
         /^Model name/            { gsub(/^ +/, "", $2); m = $2 }
         /^Socket\(s\)/           { gsub(/ /, "", $2); s = $2 }
         /^Core\(s\) per socket/  { gsub(/ /, "", $2); c = $2 }
@@ -106,6 +114,15 @@ machine_report() {
     printf '\n'
 }
 
+# Identifiant court de la machine pour les noms de fichiers : n° de série, sinon nom d'hôte
+serial_id() {
+    local s
+    s="$(dmi system-serial-number)"
+    [[ "${s}" == "non renseigné" ]] && s=""
+    s="$(tr -cd 'A-Za-z0-9_-' <<<"${s}")"
+    printf '%s' "${s:-$(hostname)}"
+}
+
 module_info() {
     TB_MODULE="infos"
     local report="/tmp/infos-machine.txt"
@@ -126,10 +143,9 @@ module_info() {
 
 # export_report fichier : copie le rapport vers une destination choisie
 export_report() {
-    local report="$1" dest serial name
+    local report="$1" dest name
     dest="$(choose_destination "Exporter le rapport")" || return 0
-    serial="$(dmi system-serial-number | tr -cd 'A-Za-z0-9_-')"
-    name="infos-${serial:-machine}-$(date +%Y%m%d-%H%M).txt"
+    name="infos-$(serial_id)-$(date +%Y%m%d-%H%M).txt"
     if cp -- "${report}" "${dest}/${name}"; then
         sync
         log "rapport exporté : ${dest}/${name}"

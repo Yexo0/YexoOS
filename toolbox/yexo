@@ -78,7 +78,7 @@ main_menu() {
         TB_MODULE="toolbox"
         choice="$(dialog --backtitle "${BACKTITLE}" --title " ${DISTRO_NAME} Toolbox " --stdout \
             --ok-label "Ouvrir" --cancel-label "Quitter" \
-            --menu "Disques montés en lecture seule par défaut. Rien n'est écrit sans confirmation.\n\nChoisir un outil :" 0 0 0 \
+            --menu "Disques montés en lecture seule par défaut. Rien n'est écrit sans confirmation.\n\nChoisir un outil :" 0 0 11 \
             1 "Infos machine (modèle, série, BIOS, RAM, disques)" \
             2 "Santé des disques (SMART : OK / à surveiller / mort)" \
             3 "Réseau (IP, DNS, internet, port de switch, scan)" \

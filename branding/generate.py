@@ -270,9 +270,6 @@ def make_grub():
         Image.new("RGBA", (8, 8), col).save(out / f"menu_{part}.png")
     for part in ("n", "s", "e", "w", "ne", "nw", "se", "sw"):
         Image.new("RGBA", (1, 1), BORDER).save(out / f"menu_{part}.png")
-    # Barre de progression du délai
-    Image.new("RGBA", (8, 4), BORDER).save(out / "progress_bar_c.png")
-    Image.new("RGBA", (8, 4), ACCENT).save(out / "progress_highlight_c.png")
     # Polices GRUB (.pf2)
     mkfont = shutil.which("grub-mkfont")
     if not mkfont:
@@ -327,26 +324,15 @@ terminal-box: "menu_*.png"
     item_color = "#b4b4b8"
     selected_item_color = "{c['COLOR_FG']}"
     selected_item_pixmap_style = "select_*.png"
-    item_height = 34
-    item_padding = 18
-    item_spacing = 4
+    item_height = 32
+    item_padding = 16
+    item_spacing = 6
     icon_width = 0
     icon_height = 0
     item_icon_space = 0
     scrollbar = true
     scrollbar_width = 4
     scrollbar_thumb = "scroll_thumb_*.png"
-}}
-
-+ progress_bar {{
-    id = "__timeout__"
-    left = 50%-380
-    width = 760
-    top = 85%
-    height = 2
-    show_text = false
-    bar_style = "progress_bar_*.png"
-    highlight_style = "progress_highlight_*.png"
 }}
 
 + label {{
