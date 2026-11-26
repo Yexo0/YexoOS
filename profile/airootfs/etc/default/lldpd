@@ -1,0 +1,3 @@
+# /etc/default/lldpd — options du démon LLDP (lu par lldpd.service)
+# -c CDP (Cisco), -e EDP (Extreme), -f FDP (Foundry), -s SONMP (Nortel)
+DAEMON_ARGS="-c -e -f -s"

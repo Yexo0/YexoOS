@@ -123,9 +123,15 @@ done
 # grep -r ne suit pas les liens symboliques, -I ignore les fichiers binaires
 mapfile -d '' -t FILES < <(grep -rlIZE '@[A-Z][A-Z0-9_]*@' "${PROFILE}" || true)
 ((${#FILES[@]})) && sed -i -f "${SED_SCRIPT}" -- "${FILES[@]}"
+# Liens symboliques dont la cible contient une variable (ex. /etc/localtime)
+while IFS= read -r -d '' link; do
+    target="$(readlink -- "${link}")"
+    [[ "${target}" =~ @[A-Z][A-Z0-9_]*@ ]] && ln -sfn -- "$(sed -f "${SED_SCRIPT}" <<<"${target}")" "${link}"
+done < <(find "${PROFILE}" -type l -print0)
 msg "${#FILES[@]} fichiers personnalisés pour ${DISTRO_NAME}"
 
-if leftovers="$(grep -rnIE '@[A-Z][A-Z0-9_]*@' "${PROFILE}")"; then
+leftovers="$(grep -rnIE '@[A-Z][A-Z0-9_]*@' "${PROFILE}"; find "${PROFILE}" -type l -lname '*@*@*')" || true
+if [[ -n "${leftovers}" ]]; then
     die "variables non définies dans distro.conf / colors.env :"$'\n'"${leftovers}"
 fi
 
