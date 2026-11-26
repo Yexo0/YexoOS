@@ -118,6 +118,7 @@ main() {
         done
         install_asset logo-256.png airootfs/usr/share/pixmaps/distro-logo.png
         install_asset ascii-logo.txt airootfs/usr/share/distro/ascii-logo.txt
+        install_asset ascii-logo-tty.txt airootfs/usr/share/distro/ascii-logo-tty.txt
     fi
 
     # --- 5. Configuration lue au runtime sur la clé --------------------------------

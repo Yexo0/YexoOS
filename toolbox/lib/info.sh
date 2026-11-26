@@ -66,7 +66,9 @@ machine_report() {
     local key; key="$(oem_key)"
     [[ -n "${key}" ]] && printf '  Clé Windows OEM (firmware) : %s\n' "${key}"
     printf '\nCARTE MÈRE / BIOS\n'
-    printf '  Carte mère    : %s %s (série %s)\n' "$(dmi baseboard-manufacturer)" "$(dmi baseboard-product-name)" "$(dmi baseboard-serial-number)"
+    local board
+    board="$(printf '%s %s' "$(dmi baseboard-manufacturer)" "$(dmi baseboard-product-name)" | sed 's/non renseigné//g; s/^ *//; s/ *$//')"
+    printf '  Carte mère    : %s (série %s)\n' "${board:-non renseignée}" "$(dmi baseboard-serial-number)"
     printf '  BIOS          : %s, version %s du %s\n' "$(dmi bios-vendor)" "$(dmi bios-version)" "$(dmi bios-release-date)"
     printf '  Démarrage     : %s\n' "${boot_mode}"
 

@@ -9,7 +9,7 @@
 #   logo-{32..512}.png                                logo (menu, LightDM, README)
 #   toolbox-{32..256}.png                             icône de la Toolbox
 #   grub/                                             thème GRUB (fond, titre, sélection, polices)
-#   ascii-logo.txt                                    logo ASCII pour fastfetch
+#   ascii-logo.txt, ascii-logo-tty.txt                logo ASCII pour fastfetch (terminal / console)
 #
 # Usage : python3 branding/generate.py   (nécessite python-pillow ;
 #         grub-mkfont pour les polices GRUB, sinon les .pf2 existants sont gardés)
@@ -193,8 +193,8 @@ def make_splash():
     sub = TAGLINE.upper()
     sw = spaced_width(d, sub, f, 3)
     spaced(d, ((w - sw) / 2, 40 + wm.height + 20), sub, f, MUTED, 3)
-    # Cadre discret autour de la zone du menu (lignes 8 à 18 du texte 80x30)
-    d.rounded_rectangle((36, 8 * 16 - 8, w - 37, 19 * 16 + 4), radius=6,
+    # Cadre discret autour de la zone du menu (lignes 8 à 19 du texte 80x30)
+    d.rounded_rectangle((36, 8 * 16 - 8, w - 37, 20 * 16 + 4), radius=6,
                         fill=SURFACE[:3] + (170,), outline=BORDER)
     f2 = font("Regular", 11)
     uw = d.textlength(URL, font=f2)
@@ -422,7 +422,12 @@ def main():
     for s in (32, 48, 64, 128, 256):
         make_toolbox_icon(s).save(OUT / f"toolbox-{s}.png", optimize=True)
     make_grub()
-    (OUT / "ascii-logo.txt").write_text(make_ascii_logo(), encoding="utf-8")
+    logo = make_ascii_logo()
+    (OUT / "ascii-logo.txt").write_text(logo, encoding="utf-8")
+    # Variante console (tty) : la police Terminus n'a pas les traits doubles « ╗═║ »,
+    # on ne garde que les blocs pleins
+    tty = re.sub(r"[╗╔═║╚╝]", " ", logo.replace("$2", ""))
+    (OUT / "ascii-logo-tty.txt").write_text("\n".join(l.rstrip() for l in tty.splitlines()) + "\n", encoding="utf-8")
     print(f"Visuels générés dans {OUT}")
 
 
