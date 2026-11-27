@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # branding/generate.py — génère tous les visuels de la distro (reproductible).
 #
-# Entrées : ../distro.conf (nom, sous-titre…), colors.env (palette),
+# Entrées : ../distro.conf (nom, texte du logo ASCII), colors.env (palette),
 #           fonts/ (JetBrains Mono, licence OFL).
 # Sorties : out/ (PNG commités dans le dépôt, copiés dans l'ISO par build.sh)
 #   wallpaper-1920x1080.png, wallpaper-2560x1440.png  fonds d'écran
 #   splash-syslinux.png                               menu de boot BIOS (640x480)
-#   logo-{32..512}.png                                logo (menu, LightDM, README)
+#   logo-{32..512}.png                                logo en tuile (menu, LightDM)
+#   logo.svg, mark-512.png                            emblème seul (README, vectoriel)
 #   toolbox-{32..256}.png                             icône de la Toolbox
 #   grub/                                             thème GRUB (fond, titre, sélection, polices)
 #   ascii-logo.txt, ascii-logo-tty.txt                logo ASCII pour fastfetch (terminal / console)
@@ -53,9 +54,6 @@ BG, SURFACE, SURFACE2 = rgb("COLOR_BG"), rgb("COLOR_SURFACE"), rgb("COLOR_SURFAC
 BORDER, FG, MUTED = rgb("COLOR_BORDER"), rgb("COLOR_FG"), rgb("COLOR_MUTED")
 ACCENT, ACCENT_DIM = rgb("COLOR_ACCENT"), rgb("COLOR_ACCENT_DIM")
 NAME = CONF["DISTRO_NAME"]
-TAGLINE = CONF["DISTRO_TAGLINE"]
-URL = re.sub(r"^https?://", "", CONF["DISTRO_URL"])
-PROMPT = f'{CONF["LIVE_USER"]}@{CONF["LIVE_HOSTNAME"]}:~$'
 
 
 # --- Briques de dessin ----------------------------------------------------------
@@ -133,120 +131,115 @@ def wordmark(size, cursor=True, color=FG):
     return img.crop(img.getbbox())
 
 
-def spaced(draw, xy, text, f, fill, spacing):
-    """Texte avec espacement des lettres (pour les petites capitales)."""
-    x, y = xy
-    for ch in text:
-        draw.text((x, y), ch, font=f, fill=fill)
-        x += draw.textlength(ch, font=f) + spacing
-    return x
+# --- Emblème « Y » (vectoriel) -----------------------------------------------------
+# « Y » au pochoir dans un carré 100x100 : trois traits d'épaisseur constante
+# séparés par une coupe nette ; branche droite en rouge.
+_GAP = 4.0           # largeur des coupes
+_CUT_Y = 49.0        # hauteur de la coupe entre les branches et le fût
+_SLOPE = 0.75        # pente des branches (dx/dy)
 
 
-def spaced_width(draw, text, f, spacing):
-    return sum(draw.textlength(ch, font=f) + spacing for ch in text) - spacing
+def _mark_shapes():
+    xin = 50 - _GAP / 2
+    yin = 8 + (xin - 30) / _SLOPE
+    left = [(8, 8), (30, 8), (xin, yin), (xin, _CUT_Y), (8 + _SLOPE * (_CUT_Y - 8), _CUT_Y)]
+    right = [(100 - x, y) for x, y in left]
+    stem = [(41, _CUT_Y + _GAP), (59, _CUT_Y + _GAP), (59, 92), (41, 92)]
+    return [(left, "main"), (right, "arm"), (stem, "main")]
+
+
+def _mark_bbox():
+    pts = [pt for poly, _ in _mark_shapes() for pt in poly]
+    return (min(p[0] for p in pts), min(p[1] for p in pts),
+            max(p[0] for p in pts), max(p[1] for p in pts))
+
+
+def mark(size, main=FG, arm=ACCENT):
+    """Emblème rogné à sa boîte englobante ; size = hauteur en pixels."""
+    x0, y0, x1, y1 = _mark_bbox()
+    ss = 4
+    k = size * ss / (y1 - y0)
+    W, H = round((x1 - x0) * k), round((y1 - y0) * k)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for poly, role in _mark_shapes():
+        d.polygon([((x - x0) * k, (y - y0) * k) for x, y in poly], fill=main if role == "main" else arm)
+    return img.resize((round(W / ss), round(H / ss)), Image.LANCZOS)
+
+
+def mark_svg():
+    """Emblème en SVG (README, icône vectorielle)."""
+    x0, y0, x1, y1 = _mark_bbox()
+    colors = {"main": COL["COLOR_FG"], "arm": COL["COLOR_ACCENT"]}
+    shapes = "".join(
+        f'<polygon points="{" ".join(f"{x - x0:.2f},{y - y0:.2f}" for x, y in poly)}" fill="{colors[role]}"/>'
+        for poly, role in _mark_shapes())
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {x1 - x0:.2f} {y1 - y0:.2f}">{shapes}</svg>\n'
+
+
+def lockup(height, gap_ratio=0.32):
+    """Emblème + « YexoOS_ » côte à côte (menus de démarrage)."""
+    m = mark(height)
+    wm = wordmark(round(height * 0.86))
+    gap = round(height * gap_ratio)
+    img = Image.new("RGBA", (m.width + gap + wm.width, max(m.height, wm.height)), (0, 0, 0, 0))
+    img.alpha_composite(m, (0, (img.height - m.height) // 2))
+    img.alpha_composite(wm, (m.width + gap, (img.height - wm.height) // 2))
+    return img
 
 
 # --- Visuels -------------------------------------------------------------------
 
 def make_wallpaper(w, h):
+    """Fond d'écran : l'emblème et « YexoOS_ », rien d'autre."""
     img = background(w, h)
-    d = ImageDraw.Draw(img)
-    s = h / 1080
-
-    wm = wordmark(round(132 * s))
-    x = (w - wm.width) // 2
-    y = round(h * 0.40) - wm.height
-    img.alpha_composite(wm, (x, y))
-
-    # Sous-titre en petites capitales espacées
-    f = font("Medium", round(20 * s))
-    sub = TAGLINE.upper()
-    sw = spaced_width(d, sub, f, round(6 * s))
-    ty = y + wm.height + round(40 * s)
-    spaced(d, ((w - sw) / 2, ty), sub, f, MUTED, round(6 * s))
-
-    # Invite de commande discrète
-    f2 = font("Regular", round(22 * s))
-    line = f"{PROMPT} {CONF['TOOLBOX_CMD']}"
-    lw = d.textlength(line, font=f2)
-    py = ty + round(72 * s)
-    px = (w - lw) / 2
-    plen = d.textlength(PROMPT + " ", font=f2)
-    d.text((px, py), PROMPT + " ", font=f2, fill=MUTED[:3] + (150,))
-    d.text((px + plen, py), CONF["TOOLBOX_CMD"], font=f2, fill=FG[:3] + (200,))
-
-    # Coin bas-droit : site
-    f3 = font("Regular", round(16 * s))
-    uw = d.textlength(URL, font=f3)
-    d.text((w - uw - round(40 * s), h - round(84 * s)), URL, font=f3, fill=MUTED[:3] + (110,))
+    sc = h / 1080
+    m = mark(round(250 * sc))
+    wm = wordmark(round(118 * sc))
+    gap = round(64 * sc)
+    total = m.height + gap + wm.height
+    top = round(h * 0.47) - total // 2
+    img.alpha_composite(m, ((w - m.width) // 2, top))
+    img.alpha_composite(wm, ((w - wm.width) // 2, top + m.height + gap))
     return img.convert("RGB")
 
 
 def make_splash():
-    """Splash syslinux 640x480 : le menu (vesamenu) est dessiné par-dessus à partir de la ligne 9."""
+    """Splash syslinux 640x480 : le menu (vesamenu) est dessiné par-dessus à partir de la ligne 8."""
     w, h = 640, 480
     img = background(w, h, grid=20, glow=False)
     d = ImageDraw.Draw(img)
-    wm = wordmark(46)
-    img.alpha_composite(wm, ((w - wm.width) // 2, 40))
-    f = font("Medium", 11)
-    sub = TAGLINE.upper()
-    sw = spaced_width(d, sub, f, 3)
-    spaced(d, ((w - sw) / 2, 40 + wm.height + 20), sub, f, MUTED, 3)
+    lk = lockup(52)
+    img.alpha_composite(lk, ((w - lk.width) // 2, 60 - lk.height // 2))
     # Cadre discret autour de la zone du menu (lignes 8 à 19 du texte 80x30)
     d.rounded_rectangle((36, 8 * 16 - 8, w - 37, 20 * 16 + 4), radius=6,
                         fill=SURFACE[:3] + (170,), outline=BORDER)
-    f2 = font("Regular", 11)
-    uw = d.textlength(URL, font=f2)
-    d.text((w - uw - 16, h - 22), URL, font=f2, fill=MUTED[:3] + (120,))
     return img.convert("RGB")
 
 
-def make_logo(size):
-    """Logo : carré arrondi sombre, « Y » + curseur rouge."""
-    ss = 4  # sur-échantillonnage pour des bords nets
-    S = size * ss
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    pad = round(S * 0.04)
-    d.rounded_rectangle((pad, pad, S - pad - 1, S - pad - 1), radius=round(S * 0.22),
-                        fill=SURFACE, outline=BORDER[:3] + (255,) if size < 64 else (255, 255, 255, 28),
-                        width=max(ss, round(S * 0.012)))
-    f = font("ExtraBold", round(S * 0.58))
-    letter = NAME[0].upper()
-    box = d.textbbox((0, 0), letter, font=f)
-    lw, lh = box[2] - box[0], box[3] - box[1]
-    cw, gap = round(S * 0.24), round(S * 0.035)
-    total = lw + gap + cw
-    x = (S - total) / 2 - box[0]
-    y = (S - lh) / 2 - box[1]
-    d.text((x, y), letter, font=f, fill=FG)
-    cx = (S - total) / 2 + lw + gap
-    d.rectangle((cx, y + box[3] - round(S * 0.065), cx + cw, y + box[3]), fill=ACCENT)
-    return img.resize((size, size), Image.LANCZOS)
-
-
-def make_toolbox_icon(size):
-    """Icône de la Toolbox : le logo en négatif (tuile rouge, « Y » sombre, curseur clair),
-    pour la distinguer du logo du menu."""
+def tile_icon(size, bg, main, arm, outline=None):
+    """Tuile arrondie + emblème centré (icônes)."""
     ss = 4
     S = size * ss
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     pad = round(S * 0.04)
-    d.rounded_rectangle((pad, pad, S - pad - 1, S - pad - 1), radius=round(S * 0.22), fill=ACCENT)
-    f = font("ExtraBold", round(S * 0.58))
-    letter = NAME[0].upper()
-    box = d.textbbox((0, 0), letter, font=f)
-    lw, lh = box[2] - box[0], box[3] - box[1]
-    cw, gap = round(S * 0.24), round(S * 0.035)
-    total = lw + gap + cw
-    x = (S - total) / 2 - box[0]
-    y = (S - lh) / 2 - box[1]
-    d.text((x, y), letter, font=f, fill=BG)
-    cx = (S - total) / 2 + lw + gap
-    d.rectangle((cx, y + box[3] - round(S * 0.065), cx + cw, y + box[3]), fill=FG)
+    d.rounded_rectangle((pad, pad, S - pad - 1, S - pad - 1), radius=round(S * 0.22), fill=bg,
+                        outline=outline, width=max(ss, round(S * 0.012)) if outline else 0)
+    m = mark(round(S * 0.56), main=main, arm=arm)
+    img.alpha_composite(m, ((S - m.width) // 2, (S - m.height) // 2))
     return img.resize((size, size), Image.LANCZOS)
+
+
+def make_logo(size):
+    """Logo de la distro : tuile sombre, emblème blanc et rouge."""
+    return tile_icon(size, SURFACE, FG, ACCENT,
+                     outline=BORDER[:3] + (255,) if size < 64 else (255, 255, 255, 28))
+
+
+def make_toolbox_icon(size):
+    """Icône de la Toolbox : tuile rouge, emblème en négatif (se distingue du menu)."""
+    return tile_icon(size, ACCENT, BG, FG)
 
 
 def make_grub():
@@ -254,9 +247,9 @@ def make_grub():
     out.mkdir(parents=True, exist_ok=True)
     # Fond sans texte (GRUB le recadre selon la résolution), titre en image séparée
     background(1920, 1080).convert("RGB").save(out / "background.png", optimize=True)
-    wm = wordmark(72)
-    wm.save(out / "wordmark.png", optimize=True)
-    (out / "theme.txt").write_text(grub_theme(wm.size), encoding="utf-8")
+    lk = lockup(76)
+    lk.save(out / "wordmark.png", optimize=True)
+    (out / "theme.txt").write_text(grub_theme(lk.size), encoding="utf-8")
     Image.new("RGBA", (4, 8), MUTED[:3] + (160,)).save(out / "scroll_thumb_c.png")
     # Sélection du menu (9-slice GRUB) : fond surface + barre rouge à gauche
     Image.new("RGBA", (8, 8), SURFACE2).save(out / "select_c.png")
@@ -284,7 +277,6 @@ def grub_theme(wordmark_size):
     """theme.txt de GRUB : positions en % pour s'adapter à la résolution (1024x768 à 4K)."""
     ww, wh = wordmark_size
     c = COL
-    tag = "   ".join(" ".join(word) for word in TAGLINE.upper().split())
     return f"""# theme.txt — thème GRUB de {NAME}
 # Généré par branding/generate.py (couleurs : branding/colors.env) — ne pas modifier à la main.
 title-text: ""
@@ -295,22 +287,11 @@ terminal-font: "JetBrains Mono Regular 16"
 terminal-box: "menu_*.png"
 
 + image {{
-    top = 11%
+    top = 14%
     left = 50%-{ww // 2}
     width = {ww}
     height = {wh}
     file = "wordmark.png"
-}}
-
-+ label {{
-    top = 11%+{wh + 24}
-    left = 0
-    width = 100%
-    height = 20
-    align = "center"
-    font = "JetBrains Mono Regular 14"
-    color = "{c['COLOR_MUTED']}"
-    text = "{tag}"
 }}
 
 + boot_menu {{
@@ -325,8 +306,8 @@ terminal-box: "menu_*.png"
     selected_item_color = "{c['COLOR_FG']}"
     selected_item_pixmap_style = "select_*.png"
     item_height = 32
-    item_padding = 16
-    item_spacing = 6
+    item_padding = 8
+    item_spacing = 10
     icon_width = 0
     icon_height = 0
     item_icon_space = 0
@@ -419,6 +400,8 @@ def main():
     make_splash().save(OUT / "splash-syslinux.png", optimize=True)
     for s in (32, 48, 64, 128, 256, 512):
         make_logo(s).save(OUT / f"logo-{s}.png", optimize=True)
+    (OUT / "logo.svg").write_text(mark_svg(), encoding="utf-8")
+    mark(512).save(OUT / "mark-512.png", optimize=True)
     for s in (32, 48, 64, 128, 256):
         make_toolbox_icon(s).save(OUT / f"toolbox-{s}.png", optimize=True)
     make_grub()
