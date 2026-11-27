@@ -24,6 +24,7 @@ JetBrains Mono.
 - [Construire l'ISO](#construire-liso)
 - [Renommer la distro, changer les couleurs](#renommer-la-distro-changer-les-couleurs)
 - [Organisation du dépôt](#organisation-du-dépôt)
+- [Performances](#performances)
 - [Choix techniques](#choix-techniques)
 - [Plus tard](#plus-tard)
 
@@ -100,11 +101,13 @@ Clé de 4 Go minimum. **Tout le contenu de la clé est effacé** (sauf avec Vent
 | **Mode console** | pas d'interface graphique : connexion automatique, fastfetch, commande `yexo` |
 | **Bureau, compatibilité vidéo** | écran noir ou image déformée (`nomodeset`) |
 | **Bureau, copié en RAM** | tout est chargé en mémoire, la clé peut être retirée (4 Go de RAM conseillés) |
+| **Démarrer Windows** (UEFI) | relance le Windows installé sans retirer la clé (entrée affichée seulement si Windows est trouvé) |
 | **Test de la mémoire RAM** | Memtest86+, hors système |
 | **Paramètres du firmware** (UEFI) | redémarre dans le setup UEFI |
 
 Le clavier est en **AZERTY** et l'interface en français (modifiable dans
-`distro.conf`).
+`distro.conf`). Sur le bureau, **Alt+Maj** (ou l'indicateur « FR » du panel)
+bascule en QWERTY US, pratique sur un portable à clavier anglais.
 
 ## Tester dans Hyper-V
 
@@ -141,10 +144,10 @@ Lancement : icône **Toolbox** sur le bureau, bouton du panel, ou commande
 
 | # | Entrée | Ce que ça fait |
 |---|---|---|
-| 1 | Infos machine | fabricant, modèle, **n° de série**, carte mère, **version du BIOS**, mode UEFI/Secure Boot, CPU, barrettes de RAM, disques, GPU, cartes réseau, batterie (usure), clé Windows OEM inscrite dans le firmware ; export `.txt` |
-| 2 | Santé des disques | SMART de tous les disques (SATA et NVMe) avec un verdict **OK / À SURVEILLER / MORT** et la raison (secteurs réalloués, en attente, erreurs CRC = câble, usure NVMe…) ; rapport complet, auto-test court, export |
+| 1 | Infos machine | fabricant, modèle, **n° de série**, carte mère, **version du BIOS**, mode UEFI/Secure Boot, CPU, barrettes de RAM, disques, GPU, cartes réseau, batterie (usure), clé Windows OEM inscrite dans le firmware, et pour chaque **Windows installé** (lu dans le registre) : édition et version (ex. Windows 11 Pro 24H2, build), **nom du PC**, domaine, dernier utilisateur connecté, date d'installation, profils ; export `.txt` |
+| 2 | Santé des disques | SMART de tous les disques (SATA, NVMe, et disques en boîtier USB via le pont SAT) avec un verdict **OK / À SURVEILLER / MORT** et la raison (secteurs réalloués, en attente, erreurs CRC = câble, usure NVMe…) ; rapport complet, auto-test court, export |
 | 3 | Réseau | IP, passerelle, DNS, test internet pas à pas (passerelle → IP → DNS → HTTPS), **voisin LLDP/CDP** (nom du switch, port, VLAN), scan ARP du sous-réseau puis des ports d'une IP, configuration avec nmtui |
-| 4 | Sauvegarde | choix de la partition Windows et des profils, copie `rsync` de `Users/` vers une clé ou un disque externe avec barre de progression, contrôle de l'espace libre, rapport `LISEZMOI-sauvegarde.txt` et liste des fichiers non copiés |
+| 4 | Sauvegarde | **profils** : choix de la partition Windows et des profils, copie `rsync` de `Users/` vers une clé, un disque externe ou un **partage réseau** (`\\serveur\partage`, NAS) avec barre de progression, contrôle de l'espace libre, rapport `LISEZMOI-sauvegarde.txt` et liste des fichiers non copiés. **Journaux et BSOD** : minidumps (avec la liste des derniers plantages), journaux d'événements Système / Application / Setup, journaux d'installation (Panther, CBS, setupapi), rapports d'erreurs, et en option `MEMORY.DMP` |
 | 5 | Récupération | PhotoRec (fichiers supprimés, enregistrés sur un **autre** disque) et TestDisk (partitions perdues) |
 | 6 | Mot de passe Windows | détection de la partition Windows et du fichier SAM, liste des comptes locaux, effacement du mot de passe / déverrouillage / ajout aux administrateurs avec chntpw ; la SAM d'origine est sauvegardée à côté |
 | 7 | Clonage | Clonezilla (disque à disque ou image) |
@@ -182,15 +185,24 @@ Le workflow `.github/workflows/build.yml` se déclenche :
 - à la main (*Run workflow*, `workflow_dispatch`) ;
 - sur un tag `v*` : création d'une **Release** avec l'ISO et son SHA256.
 
-Il comporte deux jobs en parallèle :
+Il comporte trois jobs :
 
-- **lint** : shellcheck sur tous les scripts, validité des XML, préparation
-  du profil ;
-- **build** : libère l'espace disque du runner Ubuntu, puis
+- **lint** : shellcheck sur tous les scripts, validité des XML et du thème
+  dialog, préparation du profil ;
+- **build** : place le dossier de travail sur le disque temporaire du runner
+  (ou libère de l'espace si besoin), puis
   `docker run --privileged archlinux:latest`, installe `archiso` et `grub`,
   lance `./build.sh`, vérifie la taille de l'ISO (échec au-delà de 2,5 Go,
   avertissement au-delà de 2 Gio, la limite des fichiers de Release) et publie
-  l'artefact.
+  l'artefact ;
+- **boot-test** : démarre l'ISO dans QEMU en UEFI (`scripts/boot-test.sh`,
+  avec KVM quand le runner le permet) et vérifie que le bureau s'affiche
+  (détection de l'emblème du fond d'écran). Les captures du menu GRUB et du
+  bureau sont publiées en artefact `captures-demarrage`. La Release n'est
+  créée que si ce test passe.
+
+Le même test se lance en local : `./scripts/boot-test.sh out/*.iso captures`
+(paquets `qemu` et `edk2-ovmf`).
 
 Publier une version :
 
@@ -282,6 +294,34 @@ Les fichiers du profil utilisent ces valeurs sous la forme `@DISTRO_NAME@`,
 └── .github/workflows/     # CI
 ```
 
+## Performances
+
+Une clé live lit tout depuis une image compressée et écrit en RAM : les
+réglages visent un démarrage rapide, des applications qui se lancent vite et
+une consommation mémoire maîtrisée.
+
+| Réglage | Effet |
+|---|---|
+| squashfs **zstd niveau 19, blocs de 256 Kio** (au lieu de xz, blocs de 1 Mio) | lecture **4 fois plus rapide** (lancement des applications, démarrage), compression 2 fois plus rapide en CI, pour ~8 % de taille en plus |
+| initramfs en **zstd** (au lieu de xz) | décompression plus rapide au démarrage |
+| `NoExtract` dans `pacman.conf` : pas de documentation, d'en-têtes C, de traductions hors français/anglais, de thèmes d'icônes inutilisés | ~700 Mio de moins dans le système, image plus petite et plus rapide à lire |
+| swap compressé en RAM (**zram**, moitié de la RAM, zstd) + réglages `vm.*` adaptés | pas de blocage quand la mémoire se remplit (Firefox + outils sur une machine à 4 Go) |
+| espace d'écriture de la session : 1 Gio (`cow_spacesize`) | évite le « disque plein » de la session live (256 Mio par défaut) |
+| démarrage `quiet`, services à la demande (ModemManager, initialisation des clés pacman), minuteries désactivées (man-db, shadow, archlinux-keyring) | moins de travail au démarrage, pas de tâche lourde en arrière-plan |
+| bus d'accessibilité et agent polkit non lancés, compositeur désactivé | session plus légère, fenêtres réactives en VM et sans accélération graphique |
+| Firefox : cache disque désactivé (cache en mémoire), pas de télémétrie, de Pocket ni de pages d'accueil au premier lancement | démarrage plus rapide, pas d'écriture inutile dans la session |
+| toolbox : lecture NTFS avec le pilote noyau `ntfs3` | sauvegardes 2 à 3 fois plus rapides qu'avec ntfs-3g |
+| journal système en RAM limité à 48 Mio | mémoire maîtrisée sur les longues sessions |
+
+Mesures sur le même système (lecture de Firefox, Python et des icônes,
+cache vidé) :
+
+| Compression | Taille de l'image | Compression | Lecture |
+|---|---|---|---|
+| xz, blocs 1 Mio (releng) | 1452 Mio | 583 s | 32,4 s |
+| zstd 19, blocs 1 Mio | 1517 Mio | 268 s | 15,9 s |
+| **zstd 19, blocs 256 Kio** (retenu) | 1573 Mio | 290 s | **8,1 s** |
+
 ## Choix techniques
 
 Décisions prises en cours de route, notées ici :
@@ -305,6 +345,9 @@ Décisions prises en cours de route, notées ici :
 - **Heure** : systemd-timesyncd synchronise l'heure dès qu'il y a du
   réseau. L'attente de synchronisation de releng (`systemd-time-wait-sync`)
   est retirée : hors ligne, elle bloquait la fin du démarrage indéfiniment.
+- **pacman** : l'initialisation des clés de pacman n'est plus faite au
+  démarrage (plusieurs secondes de calcul). Pour installer un paquet sur la
+  clé : `sudo systemctl start pacman-init`, puis `sudo pacman -Sy paquet`.
 - **SSH** : `sshd` n'est **pas** lancé au boot. Le démarrer à la main si
   besoin, après avoir défini un mot de passe.
 - **Utilisateur live** : créé à chaque boot par `live-user.service` (oneshot,
