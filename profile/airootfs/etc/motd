@@ -4,6 +4,7 @@
   [38;2;@COLOR_MUTED_RGB@mtoolbox de dépannage .....[0m @TOOLBOX_CMD@
   [38;2;@COLOR_MUTED_RGB@mréseau (Wi-Fi, IP fixe) ..[0m nmtui
   [38;2;@COLOR_MUTED_RGB@mbureau graphique .........[0m sudo systemctl start lightdm
+  [38;2;@COLOR_MUTED_RGB@minstaller un paquet ......[0m sudo systemctl start pacman-init, puis sudo pacman -Sy …
   [38;2;@COLOR_MUTED_RGB@méteindre / redémarrer ....[0m poweroff / reboot
 
   [38;2;@COLOR_MUTED_RGB@mLes disques sont montés en lecture seule par la toolbox.[0m
