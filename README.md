@@ -154,6 +154,16 @@ Start-VM YexoOS; vmconnect localhost YexoOS
 Hyper-V Gen 2 démarre en UEFI : c'est le menu GRUB thémé qui s'affiche. Les
 services d'intégration Hyper-V (`hv_kvp`, `hv_vss`, `hv_fcopy`) sont actifs.
 
+Par défaut, Hyper-V limite l'écran de la VM à 1024x768. Pour un bureau en
+1080p (VM éteinte) :
+
+```powershell
+Set-VMVideo -VMName YexoOS -HorizontalResolution 1920 -VerticalResolution 1080 -ResolutionType Single
+```
+
+La « session améliorée » d'Hyper-V (presse-papiers partagé) n'est pas prise
+en charge : utiliser la console de base.
+
 ## La toolbox `yexo`
 
 Lancement : icône **Toolbox** sur le bureau, bouton du panel, ou commande
