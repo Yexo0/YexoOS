@@ -1,3 +1,5 @@
+<p align="center"><img src="branding/out/logo-128.png" width="96" alt="Logo YexoOS"></p>
+
 # YexoOS
 
 **Clé USB live de dépannage basée sur Arch Linux.** Un système qui démarre
@@ -9,7 +11,22 @@ C'est l'équivalent d'un Hiren's Boot ou d'un SystemRescue, aux couleurs de
 [yexofps.org](https://yexofps.org) : fond quasi noir, accents rouges,
 JetBrains Mono.
 
-> Captures d'écran : à ajouter.
+![Bureau YexoOS](docs/captures/bureau.png)
+
+| Menu de démarrage UEFI | Menu de démarrage BIOS |
+|---|---|
+| ![Menu UEFI](docs/captures/menu-uefi.png) | ![Menu BIOS](docs/captures/menu-bios.png) |
+| **Toolbox `yexo`** | **Terminal (fastfetch)** |
+| ![Toolbox](docs/captures/toolbox.png) | ![Terminal](docs/captures/terminal.png) |
+
+<details><summary>Rapport « Infos machine » avec le Windows installé (lu dans le registre)</summary>
+
+![Infos Windows](docs/captures/infos-windows.png)
+
+</details>
+
+> Captures prises dans QEMU par le test de démarrage automatique et pendant
+> les tests de la toolbox.
 
 ---
 
@@ -375,7 +392,6 @@ Décisions prises en cours de route, notées ici :
   pistes : signer GRUB et le noyau avec des clés perso et les enrôler (MOK)
   sur chaque machine, ou passer par un `shim` signé Microsoft avec une
   chaîne de signature à maintenir.
-- Captures d'écran dans ce README.
 - Persistance optionnelle (garder des fichiers entre deux démarrages).
 
 ## Licences
