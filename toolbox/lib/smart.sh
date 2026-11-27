@@ -5,9 +5,14 @@
 
 # smart_verdict /dev/sdX -> « VERDICT|raisons|heures|temp » (une ligne)
 smart_verdict() {
-    local d="$1" json rc
-    json="$(smartctl -x --json=c "$d" 2>/dev/null)"
-    rc=$?
+    local d="$1" json rc opt
+    # -a suffit au verdict (plus rapide que -x) ; disques en boîtier USB : pont SAT
+    for opt in "" "-d sat"; do
+        # shellcheck disable=SC2086 # ${opt} vide ou « -d sat »
+        json="$(smartctl -a ${opt} --json=c "$d" 2>/dev/null)"
+        rc=$?
+        jq -e '.smart_status // .nvme_smart_health_information_log' >/dev/null 2>&1 <<<"${json}" && break
+    done
     if [[ -z "${json}" ]] || ! jq -e '.smart_status // .nvme_smart_health_information_log' >/dev/null 2>&1 <<<"${json}"; then
         printf 'INCONNU|SMART indisponible (boîtier USB, carte RAID ou machine virtuelle)||\n'
         return
@@ -37,6 +42,12 @@ smart_verdict() {
            else "OK|aucun défaut détecté" end)
           + "|\($hours)|\($temp)"
     ' <<<"${json}"
+}
+
+# Options smartctl adaptées au disque : rien, ou « -d sat » derrière un pont USB
+smart_opts() {
+    smartctl -i "$1" >/dev/null 2>&1 && { printf ''; return; }
+    smartctl -i -d sat "$1" >/dev/null 2>&1 && printf -- '-d sat'
 }
 
 smart_report() {
@@ -77,10 +88,12 @@ module_smart() {
             detail|test)
                 d="$(choose_disk "Choisir un disque")" || continue
                 if [[ "${choice}" == detail ]]; then
-                    smartctl -x "$d" >/tmp/smart-detail.txt 2>&1
+                    # shellcheck disable=SC2046 # options vides ou « -d sat »
+                    smartctl -x $(smart_opts "$d") "$d" >/tmp/smart-detail.txt 2>&1
                     ui_text "smartctl -x $d" /tmp/smart-detail.txt
                 else
-                    run_logged smartctl -t short "$d"
+                    # shellcheck disable=SC2046
+                    run_logged smartctl -t short $(smart_opts "$d") "$d"
                     ui_msg "Auto-test lancé" "Auto-test court lancé sur $d.\nRevenez dans ≈ 2 minutes et relancez « Afficher le verdict »\n(un échec d'auto-test apparaîtra dans le détail)."
                     smart_report >"${report}" 2>/dev/null
                 fi ;;

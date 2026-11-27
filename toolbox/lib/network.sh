@@ -150,6 +150,27 @@ network_scan() {
     ui_live "Ports ouverts de ${target}" nmap -Pn --top-ports 100 -T4 --open "${target}"
 }
 
+# Diagnostic d'une machine distante : DNS, ping, chemin réseau, ports courants
+network_target() {
+    local target
+    target="$(ui_input "Tester une adresse" "Nom ou adresse IP à tester (serveur, imprimante, site web…) :" "")" || return
+    [[ -n "${target}" ]] || return
+    if [[ ! "${target}" =~ ^[A-Za-z0-9._:-]+$ ]]; then
+        ui_msg "Tester une adresse" "Nom ou adresse invalide : ${target}"
+        return
+    fi
+    log "test de ${target}"
+    # shellcheck disable=SC2016 # script passé à bash -c, la cible arrive en $1
+    ui_live "Test de ${target}" bash -c '
+        t="$1"
+        echo "== Résolution DNS"; getent ahosts "$t" | awk "{ print \"  \" \$1 }" | sort -u || echo "  échec"
+        echo; echo "== Ping (4 paquets)"; ping -c4 -W2 "$t" 2>&1 | tail -n 3
+        echo; echo "== Chemin réseau (mtr, 5 cycles)"; mtr -rwnc 5 "$t" 2>&1 | tail -n +2
+        echo; echo "== Ports courants (SSH, DNS, HTTP(S), SMB, RDP, LDAP, WinRM)"
+        nmap -Pn -T4 -p 22,53,80,443,445,3389,389,636,5985 "$t" 2>&1 | grep -E "^[0-9]+/|Host seems down"
+    ' _ "${target}"
+}
+
 module_network() {
     TB_MODULE="reseau"
     local choice
@@ -157,6 +178,7 @@ module_network() {
         choice="$(ui_menu "Réseau" "Diagnostic réseau :" \
             resume "IP, passerelle, DNS et test internet" \
             lldp "Voisin LLDP / CDP : sur quel port de switch suis-je branché ?" \
+            cible "Tester une adresse (DNS, ping, chemin réseau, ports)" \
             scan "Scanner le sous-réseau (appareils, puis ports d'une IP)" \
             config "Configurer le réseau (Wi-Fi, IP fixe…) avec nmtui" \
             export "Exporter le résumé réseau en .txt")" || return 0
@@ -167,6 +189,7 @@ module_network() {
                 log "résumé réseau : $(grep -E '✓|✗|~' /tmp/reseau.txt | tr '\n' ' ')"
                 ui_text "Réseau" /tmp/reseau.txt ;;
             lldp) network_lldp ;;
+            cible) network_target ;;
             scan) network_scan ;;
             config) run_fullscreen nmtui ;;
             export)

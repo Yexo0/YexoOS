@@ -206,8 +206,11 @@ readonly MSG_UNCLEAN="Le volume NTFS n'a pas été démonté proprement (coupure
 # --- Montage ------------------------------------------------------------------
 # mount_ro /dev/sdXN -> affiche le point de montage. Lecture seule stricte
 # (pas de rejeu du journal ext4/xfs). Refuse BitLocker.
+# NTFS : pilote noyau ntfs3 (2 à 3 fois plus rapide que ntfs-3g/FUSE pour lire
+# et sauvegarder), repli sur ntfs-3g s'il refuse le volume.
 mount_ro() {
-    local dev="$1" fs mp opts
+    local dev="$1" fs mp try
+    local -a tries opts
     if is_bitlocker "${dev}"; then
         ui_msg "BitLocker détecté" "${dev} : ${MSG_BITLOCKER}"
         log "refus : ${dev} chiffrée BitLocker"
@@ -219,19 +222,22 @@ mount_ro() {
     mp="${MNT_BASE}/$(basename "${dev}")"
     mkdir -p -- "${mp}"
     case "${fs}" in
-        ntfs) opts=(-t ntfs-3g -o "ro,noatime") ;;
-        ext3|ext4) opts=(-o "ro,noload,noatime") ;;
-        xfs) opts=(-o "ro,norecovery") ;;
-        *) opts=(-o ro) ;;
+        ntfs) tries=("-t ntfs3 -o ro,noatime" "-t ntfs-3g -o ro,noatime") ;;
+        ext3|ext4) tries=("-o ro,noload,noatime") ;;
+        xfs) tries=("-o ro,norecovery") ;;
+        *) tries=("-o ro") ;;
     esac
-    if run_logged mount "${opts[@]}" -- "${dev}" "${mp}"; then
-        log "monté en lecture seule : ${dev} -> ${mp}"
-        printf '%s' "${mp}"
-    else
-        rmdir -- "${mp}" 2>/dev/null
-        ui_msg "Montage impossible" "Impossible de monter ${dev} (${fs:-type inconnu}).\nDétails dans ${LOG_FILE}."
-        return 1
-    fi
+    for try in "${tries[@]}"; do
+        read -ra opts <<<"${try}"
+        if run_logged mount "${opts[@]}" -- "${dev}" "${mp}"; then
+            log "monté en lecture seule : ${dev} -> ${mp} (${try})"
+            printf '%s' "${mp}"
+            return 0
+        fi
+    done
+    rmdir -- "${mp}" 2>/dev/null
+    ui_msg "Montage impossible" "Impossible de monter ${dev} (${fs:-type inconnu}).\nDétails dans ${LOG_FILE}."
+    return 1
 }
 
 # confirm_write /dev/sdXN "action" : confirmation explicite (taper OUI) en
@@ -314,21 +320,58 @@ unmount_all() {
     done < <(findmnt -rno TARGET 2>/dev/null | grep -F "${MNT_BASE}/" | sort -r)
 }
 
-# --- Destination d'export (clé USB, disque externe…) -----------------------------
-# choose_destination "Titre" [disque_à_exclure] -> dossier inscriptible sur stdout
+# --- Destination d'export (clé USB, disque externe, partage réseau…) -------------
+# choose_destination "Titre" [disque_à_exclure] [notmp] -> dossier inscriptible sur stdout
 choose_destination() {
     local title="$1" exclude="${2:-}" choice dev mp
-    choice="$(ui_menu "${title}" "Où enregistrer ?" \
-        tmp "Dossier /tmp de la session live (perdu à l'extinction)" \
-        disk "Clé USB ou disque externe (montage en écriture après confirmation)")" || return 1
-    if [[ "${choice}" == "tmp" ]]; then
-        printf '/tmp'
-        return 0
-    fi
+    local -a items=(disk "Clé USB ou disque externe (montage en écriture après confirmation)"
+                    smb "Partage réseau Windows / NAS (\\\\serveur\\partage)")
+    [[ "${3:-}" == notmp ]] || items+=(tmp "Dossier /tmp de la session live (perdu à l'extinction)")
+    choice="$(ui_menu "${title}" "Où enregistrer ?" "${items[@]}")" || return 1
+    case "${choice}" in
+        tmp) printf '/tmp'; return 0 ;;
+        smb) mount_smb "${title}"; return ;;
+    esac
     dev="$(choose_partition "${title}" "Partition de destination :" \
         --fs "vfat exfat ntfs ext4 ext3 ext2 btrfs xfs f2fs" ${exclude:+--exclude-disk "${exclude}"})" || return 1
     mp="$(mount_rw "${dev}" "${title} : enregistrer des fichiers")" || return 1
     printf '%s' "${mp}"
+}
+
+# mount_smb "Titre" -> point de montage d'un partage SMB/CIFS (identifiants demandés,
+# jamais journalisés ; fichier d'identifiants temporaire supprimé après montage)
+mount_smb() {
+    local title="$1" share user pass domain="" mp creds
+    share="$(ui_input "${title}" "Partage réseau (\\\\serveur\\partage ou //serveur/partage) :" "")" || return 1
+    share="${share//\\//}"
+    [[ "${share}" == //?*/?* ]] || { ui_msg "${title}" "Chemin de partage invalide : ${share}"; return 1; }
+    user="$(ui_input "${title}" "Utilisateur (DOMAINE\\utilisateur, ou vide pour invité) :" "")" || return 1
+    if [[ "${user}" == *\\* ]]; then domain="${user%%\\*}"; user="${user#*\\}"; fi
+    if [[ -n "${user}" ]]; then
+        pass="$(dialog --backtitle "${BACKTITLE}" --title " ${title} " --stdout --insecure \
+            --passwordbox "Mot de passe de ${domain:+${domain}\\}${user} :" 0 0)" || return 1
+    fi
+    mp="${MNT_BASE}/smb-$(date +%H%M%S)"
+    mkdir -p -- "${mp}"
+    creds="$(mktemp /tmp/toolbox-smb.XXXXXX)"
+    chmod 600 -- "${creds}"
+    {
+        printf 'username=%s\npassword=%s\n' "${user:-guest}" "${pass:-}"
+        [[ -n "${domain}" ]] && printf 'domain=%s\n' "${domain}"
+    } >"${creds}"
+    ui_info "${title}" "Connexion à ${share}…"
+    log "montage SMB ${share} (utilisateur ${domain:+${domain}\\}${user:-invité})"
+    if mount -t cifs -o "credentials=${creds},uid=0,gid=0,file_mode=0644,dir_mode=0755,iocharset=utf8,noserverino" \
+        -- "${share}" "${mp}" 2>>"${LOG_FILE}"; then
+        rm -f -- "${creds}"
+        log "partage monté : ${share} -> ${mp}"
+        printf '%s' "${mp}"
+    else
+        rm -f -- "${creds}"
+        rmdir -- "${mp}" 2>/dev/null
+        ui_msg "${title}" "Connexion impossible à ${share}.\n\nVérifier le chemin, les identifiants, et que le PC est bien sur le réseau (menu Réseau). Détails dans ${LOG_FILE}."
+        return 1
+    fi
 }
 
 # --- Divers -------------------------------------------------------------------

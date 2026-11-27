@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # TB_MODULE est lu par log() (common.sh)
-# toolbox/lib/backup.sh — 4. Sauvegarde de données : copie rsync des profils
-# Windows (Users/) vers une clé ou un disque externe, avec progression.
+# toolbox/lib/backup.sh — 4. Sauvegarde : copie rsync des profils Windows
+# (Users/) ou des journaux de diagnostic (événements, minidumps BSOD…) vers une
+# clé, un disque externe ou un partage réseau, avec progression.
 # Source montée en lecture seule ; destination en écriture après confirmation.
 
 readonly BACKUP_EXCLUDES=(
@@ -27,7 +28,18 @@ readonly BACKUP_EXCLUDES=(
 
 module_backup() {
     TB_MODULE="sauvegarde"
-    local src_dev src_mp src_disk profiles=() mode dest_dev dest_mp dest_fs
+    local choice
+    choice="$(ui_menu "Sauvegarde" "Que sauvegarder ?" \
+        profils "Données des utilisateurs (dossier Users : Bureau, Documents…)" \
+        journaux "Journaux Windows et rapports de plantage (BSOD) pour diagnostic")" || return 0
+    case "${choice}" in
+        profils) backup_profiles ;;
+        journaux) backup_windows_logs ;;
+    esac
+}
+
+backup_profiles() {
+    local src_dev src_mp src_disk profiles=() mode dest_desc dest_mp dest_fs
     src_dev="$(choose_windows "Sauvegarde : source" users)" || return 0
     src_mp="$(mount_ro "${src_dev}")" || return 0
     src_disk="$(parent_disk "${src_dev}")"
@@ -64,11 +76,11 @@ module_backup() {
     total="$(du -sb --exclude-from="${excl}" "${srcs[@]}" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')"
     log "source ${src_dev} : ${profiles[*]} (${mode}), $(human "${total}")"
 
-    # Destination (pas sur le disque source)
-    dest_dev="$(choose_partition "Sauvegarde : destination" "Disque de destination ($(human "${total}") à copier) :" \
-        --fs "vfat exfat ntfs ext4 ext3 ext2 btrfs xfs f2fs" --exclude-disk "${src_disk}")" || return 0
-    dest_mp="$(mount_rw "${dest_dev}" "sauvegarde de $(human "${total}") de profils Windows")" || return 0
-    dest_fs="$(fs_type "${dest_dev}")"
+    # Destination : disque externe (pas le disque source) ou partage réseau
+    ui_msg "Sauvegarde" "$(human "${total}") à copier.\n\nChoisir maintenant la destination (disque externe ou partage réseau)."
+    dest_mp="$(choose_destination "Sauvegarde : destination" "${src_disk}" notmp)" || return 0
+    dest_fs="$(findmnt -no FSTYPE -T "${dest_mp}" 2>/dev/null)"
+    dest_desc="$(findmnt -no SOURCE -T "${dest_mp}" 2>/dev/null)"
 
     local avail
     avail="$(df -B1 --output=avail "${dest_mp}" | tail -n1 | tr -d ' ')"
@@ -118,11 +130,67 @@ module_backup() {
     nerr="$(grep -c . "${errlog}" 2>/dev/null)"
     [[ "${nerr:-0}" -eq 0 ]] && rm -f -- "${errlog}"
     case "${rc}" in
-        0) ui_msg "Sauvegarde terminée" "Sauvegarde réussie.\n\nDossier : ${target#"${dest_mp}"/}\nsur ${dest_dev} ($(disk_desc "$(parent_disk "${dest_dev}")"))" ;;
+        0) ui_msg "Sauvegarde terminée" "Sauvegarde réussie.\n\nDossier : ${target#"${dest_mp}"/}\nsur ${dest_desc}" ;;
         23|24) ui_msg "Sauvegarde terminée avec avertissements" "La copie est terminée, mais ${nerr} fichier(s) n'ont pas pu être copiés (fichiers verrouillés, trop gros pour FAT32, ou en ligne seulement sur OneDrive).\n\nListe : erreurs-rsync.txt dans le dossier de sauvegarde." ;;
         *) ui_msg "Échec de la sauvegarde" "rsync a échoué (code ${rc}).\nDétails : ${errlog} et ${LOG_FILE}." ;;
     esac
     [[ -f "${errlog}" ]] && cat "${errlog}" >>"${LOG_FILE}"
     unmount_path "${dest_mp}"
-    ui_msg "Disque de destination" "Le disque de destination est démonté : il peut être débranché."
+    ui_msg "Destination" "La destination est démontée${dest_fs:+ (${dest_fs})} : le disque peut être débranché."
+}
+
+# Journaux utiles au diagnostic (chemins relatifs à la racine de Windows)
+readonly WINDOWS_LOGS=(
+    "Windows/Minidump"
+    "Windows/System32/winevt/Logs/System.evtx"
+    "Windows/System32/winevt/Logs/Application.evtx"
+    "Windows/System32/winevt/Logs/Setup.evtx"
+    "Windows/System32/winevt/Logs/Microsoft-Windows-Diagnostics-Performance%4Operational.evtx"
+    "Windows/Panther"
+    "Windows/INF/setupapi.dev.log"
+    "Windows/Logs/CBS/CBS.log"
+    "ProgramData/Microsoft/Windows/WER/ReportArchive"
+)
+
+backup_windows_logs() {
+    local src_dev src_mp src_disk dest target f n dumps big
+    src_dev="$(choose_windows "Journaux Windows : source" sam)" || return 0
+    src_mp="$(mount_ro "${src_dev}")" || return 0
+    src_disk="$(parent_disk "${src_dev}")"
+
+    # Résumé des plantages avant copie
+    dumps="$(find "${src_mp}/Windows/Minidump" -maxdepth 1 -iname '*.dmp' -printf '%TY-%Tm-%Td %TH:%TM  %f\n' 2>/dev/null | sort -r)"
+    n="$(grep -c . <<<"${dumps}")"
+    big=""
+    [[ -f "${src_mp}/Windows/MEMORY.DMP" ]] && big="$(du -h "${src_mp}/Windows/MEMORY.DMP" | cut -f1)"
+    # dialog réagence les retours à la ligne réels : on passe des « \n » littéraux
+    local list
+    list="$(head -n 8 <<<"${dumps}" | awk 'NF { printf "%s\\n", $0 }')"
+    ui_msg "Plantages (BSOD)" "Minidumps trouvés : ${n}${list:+\n\nLes plus récents :\n${list}}${big:+\nVidage complet MEMORY.DMP : ${big} (non copié par défaut)}"
+
+    dest="$(choose_destination "Journaux Windows" "${src_disk}")" || return 0
+    target="${dest}/${DISTRO_ID}-journaux/$(serial_id)_$(date +%Y%m%d-%H%M)"
+    mkdir -p -- "${target}"
+    ui_info "Journaux Windows" "Copie des journaux…"
+    log "collecte des journaux Windows de ${src_dev} vers ${target}"
+    for f in "${WINDOWS_LOGS[@]}"; do
+        [[ -e "${src_mp}/${f}" ]] || continue
+        rsync -rt --relative "${src_mp}/./${f}" "${target}/" 2>>"${LOG_FILE}"
+    done
+    if [[ -n "${big}" ]] && ui_yesno "MEMORY.DMP" "Copier aussi le vidage mémoire complet MEMORY.DMP (${big}) ?" --defaultno; then
+        ui_info "Journaux Windows" "Copie de MEMORY.DMP (${big})…"
+        rsync -t "${src_mp}/Windows/MEMORY.DMP" "${target}/" 2>>"${LOG_FILE}"
+    fi
+    {
+        printf 'Journaux Windows — %s\n\n' "$(date '+%d/%m/%Y %H:%M')"
+        windows_info "${src_mp}"
+        printf '\nMinidumps (%s) :\n%s\n' "${n}" "${dumps:-  aucun}"
+        printf '\nLes fichiers .evtx s'"'"'ouvrent dans l'"'"'Observateur d'"'"'événements de Windows ;\n'
+        printf 'les .dmp avec WinDbg ou BlueScreenView.\n'
+    } >"${target}/LISEZMOI-journaux.txt"
+    sync
+    log "journaux copiés : $(du -sh "${target}" | cut -f1)"
+    ui_msg "Journaux Windows" "Journaux copiés ($(du -sh "${target}" | cut -f1)) :\n${target#"${dest}"/}"
+    [[ "${dest}" != /tmp ]] && unmount_path "${dest}"
+    return 0
 }

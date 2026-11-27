@@ -104,7 +104,10 @@ machine_report() {
         lsblk -no NAME,SIZE,FSTYPE,LABEL "$d" 2>/dev/null | tail -n +2 | sed 's/^/                 /'
     done < <(list_disks)
 
-    printf '\nCARTE GRAPHIQUE\n'
+    printf '\nWINDOWS\n'
+    windows_report
+
+    printf 'CARTE GRAPHIQUE\n'
     lspci 2>/dev/null | grep -Ei 'vga|3d|display' | sed 's/^[0-9a-f:.]* /  /'
 
     printf '\nRÉSEAU\n'

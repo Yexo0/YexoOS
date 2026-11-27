@@ -79,3 +79,55 @@ choose_windows() {
     fi
     printf '%s' "$p"
 }
+
+# Lecture d'une valeur du registre Windows (ruche ouverte en lecture seule)
+reg_get() { hivexget "$1" "$2" "$3" 2>/dev/null | tr -d '\r'; }
+
+# windows_info /point/de/montage -> résumé du Windows installé (registre)
+windows_info() {
+    local mp="$1" sw sy k name build ubr disp inst cur cs comp dom last
+    sw="${mp}/Windows/System32/config/SOFTWARE"
+    sy="${mp}/Windows/System32/config/SYSTEM"
+    [[ -r "${sw}" ]] || return 1
+    k='Microsoft\Windows NT\CurrentVersion'
+    name="$(reg_get "${sw}" "${k}" ProductName)"
+    build="$(reg_get "${sw}" "${k}" CurrentBuild)"
+    ubr="$(reg_get "${sw}" "${k}" UBR)"
+    disp="$(reg_get "${sw}" "${k}" DisplayVersion)"
+    [[ -z "${disp}" ]] && disp="$(reg_get "${sw}" "${k}" ReleaseId)"
+    inst="$(reg_get "${sw}" "${k}" InstallDate)"
+    last="$(reg_get "${sw}" 'Microsoft\Windows\CurrentVersion\Authentication\LogonUI' LastLoggedOnUser)"
+    # Windows 11 garde « Windows 10 » dans ProductName : correction d'après le build
+    if [[ "${build}" =~ ^[0-9]+$ ]] && ((build >= 22000)); then name="${name/Windows 10/Windows 11}"; fi
+    if [[ -r "${sy}" ]]; then
+        cur="$(reg_get "${sy}" Select Current)"
+        printf -v cs 'ControlSet%03d' "${cur:-1}"
+        comp="$(reg_get "${sy}" "${cs}\\Control\\ComputerName\\ComputerName" ComputerName)"
+        dom="$(reg_get "${sy}" "${cs}\\Services\\Tcpip\\Parameters" Domain)"
+    fi
+    printf '  Version       : %s%s (build %s%s)\n' "${name:-inconnue}" "${disp:+ ${disp}}" "${build:-?}" "${ubr:+.${ubr}}"
+    printf '  Nom du PC     : %s\n' "${comp:-?}"
+    [[ -n "${dom}" ]] && printf '  Domaine DNS   : %s\n' "${dom}"
+    [[ -n "${last}" ]] && printf '  Dernier login : %s\n' "${last}"
+    [[ "${inst}" =~ ^[0-9]+$ ]] && printf '  Installé le   : %s\n' "$(date -d "@${inst}" '+%d/%m/%Y')"
+    return 0
+}
+
+# windows_report : section « WINDOWS » du rapport machine
+windows_report() {
+    local p state users sam mp found=0
+    while IFS='|' read -r p state users sam; do
+        found=1
+        printf '  %s (%s)%s\n' "$p" "$(part_desc "$p")" "$(state_label "${state}")"
+        if [[ "${state}" == bitlocker ]]; then
+            printf '  → chiffrée : informations illisibles sans la clé de récupération\n\n'
+            continue
+        fi
+        if ((sam)) && mp="$(mount_ro "$p" 2>/dev/null)"; then
+            windows_info "${mp}"
+            ((users)) && printf '  Profils       : %s\n' "$(windows_profiles "${mp}" | paste -sd ' ')"
+        fi
+        printf '\n'
+    done < <(windows_scan)
+    ((found)) || printf '  Aucune partition Windows détectée.\n\n'
+}
