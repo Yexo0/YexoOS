@@ -39,24 +39,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Libérer de l'espace disque sur le runner
+      - name: Espace disque
         run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-                      /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
-                      /usr/local/lib/node_modules /usr/local/share/powershell /opt/microsoft
-          sudo docker image prune --all --force >/dev/null
-          df -h /
+          df -h / /mnt || true
+          # Le dossier de travail de mkarchiso (~7 Go) va sur le disque temporaire
+          # /mnt s'il a la place : évite le nettoyage du runner (2 à 4 minutes).
+          avail_mnt=$(df -BG --output=avail /mnt 2>/dev/null | tail -1 | tr -dc 0-9)
+          if [ "${avail_mnt:-0}" -ge 15 ]; then
+            sudo mkdir -p /mnt/archiso && echo "WORK_HOST=/mnt/archiso" >> "$GITHUB_ENV"
+            echo "Dossier de travail sur /mnt (${avail_mnt} Go libres)"
+          else
+            echo "WORK_HOST=/var/tmp/archiso" >> "$GITHUB_ENV"
+            sudo mkdir -p /var/tmp/archiso
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+                        /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
+            df -h /
+          fi
 
       - name: Construire l'ISO dans un conteneur Arch Linux
         run: |
           docker run --rm --privileged \
-            -v "${GITHUB_WORKSPACE}:/repo" -w /repo \
+            -v "${GITHUB_WORKSPACE}:/repo" -v "${WORK_HOST}:/work" -w /repo \
             -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
             archlinux:latest \
             bash -euo pipefail -c '
               pacman -Syu --noconfirm --needed archiso grub
-              ./build.sh -w /tmp/work -o out
+              ./build.sh -w /work/mkarchiso -o out
             '
           sudo chown -R "$(id -u):$(id -g)" out build
 
@@ -83,10 +91,45 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  boot-test:
+    name: Test de démarrage (QEMU, UEFI)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: iso
+          path: out
+
+      - name: QEMU et accélération KVM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 ovmf >/dev/null
+          # KVM pour l'utilisateur du runner s'il est disponible (sinon émulation, plus lente)
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+
+      - name: Démarrer l'ISO jusqu'au bureau
+        run: ./scripts/boot-test.sh out/*.iso captures 600
+
+      - name: Publier les captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: captures-demarrage
+          path: captures/
+          retention-days: 14
+
   release:
     name: Release GitHub
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [lint, build]
+    needs: [lint, build, boot-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
