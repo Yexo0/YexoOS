@@ -8,7 +8,7 @@
 # 5. lance mkarchiso (nécessite root, sur Arch Linux ou dans un conteneur Arch)
 #
 # Usage : sudo ./build.sh [-w WORK_DIR] [-o OUT_DIR] [--prepare-only] [--fast]
-#   --fast : compression zstd rapide (tests locaux ; ISO plus grosse qu'en xz)
+#   --fast : compression zstd niveau 3 (tests locaux, build plus rapide, ISO plus grosse)
 set -euo pipefail
 shopt -s nullglob
 
@@ -186,7 +186,7 @@ main() {
     # --- 8. Construction de l'ISO -------------------------------------------------
     if ((FAST)); then
         msg "Mode --fast : squashfs en zstd niveau 3"
-        sed -i "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '3' '-b' '1M')/" \
+        sed -i "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '3' '-b' '256K')/" \
             "${PROFILE}/profiledef.sh"
     fi
     ((EUID == 0)) || die "mkarchiso doit être lancé en root (sudo ./build.sh)"

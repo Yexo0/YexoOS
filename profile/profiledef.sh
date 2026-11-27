@@ -13,12 +13,16 @@ bootmodes=('bios.syslinux'
            'uefi.grub')
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
-airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86,arm64' '-b' '1M' '-Xdict-size' '1M')
+# squashfs en zstd niveau 19, blocs de 256 Kio : lecture 4 fois plus rapide que
+# xz (lancement des applications, démarrage) pour ~8 % de taille en plus
+# (mesures dans le README, section « Performances »)
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '19' '-b' '256K')
 bootstrap_tarball_compression=('zstd' '-c' '-T0' '--auto-threads=logical' '--long' '-19')
 kernel_params_aarch64="clk_ignore_unused pd_ignore_unused arm64.nopauth"
-# Espace d'écriture de la session live (RAM, utilisé à la demande) : 1 Gio au
-# lieu des 256 Mio par défaut d'archiso (cache de Firefox, journaux, outils…)
-kernel_params_x86_64="cow_spacesize=1G"
+# cow_spacesize : espace d'écriture de la session live (RAM, utilisé à la
+# demande), 1 Gio au lieu des 256 Mio par défaut d'archiso.
+# zswap.enabled=0 : le swap compressé est géré par zram (zram-generator).
+kernel_params_x86_64="cow_spacesize=1G zswap.enabled=0"
 file_permissions=(
   ["/etc/shadow"]="0:0:400"
   ["/root"]="0:0:750"

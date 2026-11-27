@@ -7,7 +7,8 @@
     <property name="title_alignment" type="string" value="center"/>
     <property name="button_layout" type="string" value="O|HMC"/>
     <property name="workspace_count" type="int" value="1"/>
-    <property name="use_compositing" type="bool" value="true"/>
+    <!-- Compositeur désactivé : fenêtres plus réactives en VM et sur machines sans accélération -->
+    <property name="use_compositing" type="bool" value="false"/>
     <property name="show_dock_shadow" type="bool" value="false"/>
     <property name="placement_ratio" type="int" value="100"/>
     <property name="placement_mode" type="string" value="center"/>
